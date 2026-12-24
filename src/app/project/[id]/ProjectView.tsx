@@ -8,6 +8,7 @@ import { btnPrimary, focusRing } from "@/components/ui";
 import { getProject, updateProject } from "@/lib/db";
 import { STEPS, type Project, type Step } from "@/lib/types";
 import DraftStep from "./DraftStep";
+import ExportStep from "./ExportStep";
 import InterviewStep from "./InterviewStep";
 import UploadStep from "./UploadStep";
 
@@ -109,16 +110,7 @@ export default function ProjectView() {
           {view === "draft" && (
             <DraftStep project={project} onContinue={() => goTo("export")} />
           )}
-          {view === "export" && (
-            <section className="rounded-3xl border border-dashed border-line bg-surface/60 px-8 py-20 text-center">
-              <h1 className="text-2xl font-semibold tracking-tight">
-                {STEPS[shown].label}
-              </h1>
-              <p className="mx-auto mt-3 max-w-md text-base leading-relaxed text-muted">
-                This screen arrives in the next build. Your material is saved.
-              </p>
-            </section>
-          )}
+          {view === "export" && <ExportStep project={project} onBack={() => setView("draft")} />}
         </div>
       </main>
     </>
