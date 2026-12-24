@@ -62,7 +62,7 @@ export default function NewProject() {
           change them later.
         </p>
 
-        <form onSubmit={submit} className="mt-10 space-y-7">
+        <form onSubmit={submit} className="card mt-10 space-y-7 p-6 sm:p-8">
           {fields.map((f, i) => (
             <div key={f.key}>
               <label htmlFor={f.key} className="block text-[15px] font-semibold">

@@ -31,6 +31,8 @@ export type Draft = {
   custom?: { key: string; label: string }[]; // sections the designer added
   hidden?: string[]; // sections the designer removed (kept, so they can be added back)
   theme?: string; // the look chosen on the export screen
+  layout?: "editorial" | "minimal"; // the case study layout
+  cover?: string; // material id of the cover image, "none" for no cover, empty for automatic
   createdAt: number;
   updatedAt: number;
 };

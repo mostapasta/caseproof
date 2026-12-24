@@ -105,7 +105,7 @@ export default function UploadStep({
             setDragging(false);
             addFiles(e.dataTransfer.files);
           }}
-          className={`flex min-h-48 flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
+          className={`flex min-h-48 flex-col items-center justify-center rounded-3xl border-2 border-dashed bg-white px-6 py-10 text-center transition ${
             dragging ? "border-foreground bg-surface" : "border-line"
           }`}
         >
@@ -138,7 +138,7 @@ export default function UploadStep({
         </div>
 
         {/* Notes */}
-        <div className="flex flex-col rounded-2xl border border-line p-5">
+        <div className="card flex flex-col p-5">
           <label htmlFor="note" className="text-base font-semibold">
             Paste a note
           </label>
@@ -220,7 +220,7 @@ function MaterialCard({
   }, [url]);
 
   return (
-    <li className="flex flex-col overflow-hidden rounded-2xl border border-line bg-white">
+    <li className="flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
       <div className="h-36 bg-surface">
         {item.type === "image" && url ? (
           // eslint-disable-next-line @next/next/no-img-element

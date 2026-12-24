@@ -148,7 +148,7 @@ export default function DraftStep({
     return (
       <section aria-live="polite" className="max-w-2xl">
         <Heading />
-        <div className="mt-10 rounded-3xl border border-line p-8">
+        <div className="mt-10 card p-8">
           <p className="text-lg font-medium">Writing your draft…</p>
           <p className="mt-2 text-base leading-relaxed text-muted">
             CaseProof is turning your answers into six sections, then checking every sentence
@@ -167,7 +167,7 @@ export default function DraftStep({
     return (
       <section className="max-w-2xl">
         <Heading />
-        <div className="mt-10 rounded-3xl border border-line p-8">
+        <div className="mt-10 card p-8">
           <p className="text-lg font-medium">The draft couldn’t be written</p>
           <p className="mt-2 text-base text-muted">{error}</p>
           <button type="button" className={`${btnPrimary} mt-6`} onClick={() => write(answers, materials)}>
@@ -217,7 +217,7 @@ export default function DraftStep({
       </div>
 
       {newerAnswers && (
-        <p className="mt-6 rounded-2xl border border-line px-4 py-3 text-sm">
+        <p className="mt-6 rounded-2xl border border-line bg-white px-4 py-3 text-sm">
           You answered more interview questions after this draft was written. <strong>Rewrite draft</strong>{" "}
           includes them, but replaces your edits.
         </p>
@@ -266,7 +266,7 @@ export default function DraftStep({
         </nav>
 
         {/* Middle: the selected section */}
-        <article className="min-w-0" aria-busy={checking === section}>
+        <article className="card min-w-0 p-6 sm:p-8" aria-busy={checking === section}>
           <div className="flex items-baseline justify-between gap-4">
             <h2 className="text-2xl font-semibold tracking-tight">{label(section)}</h2>
             {checking === section && (
@@ -367,7 +367,7 @@ export default function DraftStep({
 
         {/* Right: evidence check */}
         <aside className="lg:sticky lg:top-8 lg:self-start">
-          <div className="rounded-3xl border border-line p-6">
+          <div className="card p-6">
             <h2 className="text-base font-semibold">Evidence check</h2>
             <p className="mt-1 text-sm text-muted" aria-live="polite">
               {openFlags.length === 0

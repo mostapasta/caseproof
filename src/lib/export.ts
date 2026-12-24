@@ -13,10 +13,28 @@ export type Figure = {
   height: number;
   frame: Frame;
 };
+export type Layout = "editorial" | "minimal";
+export const LAYOUTS: { key: Layout; label: string; hint: string }[] = [
+  { key: "editorial", label: "Editorial", hint: "Numbered sections, split columns, dark highlight panels" },
+  { key: "minimal", label: "Minimal", hint: "Bold headline, one calm column, big images" },
+];
+
+export type StudySection = {
+  key: string;
+  label: string;
+  text: string;
+  sentences: string[];
+  figures: Figure[];
+};
 export type CaseStudy = {
   title: string;
   meta: string;
-  sections: { key: string; label: string; text: string; figures: Figure[] }[];
+  role: string;
+  timeframe: string;
+  tagline: string;
+  cover: Figure | null;
+  sections: StudySection[];
+  gallery: Figure[]; // the designer's other screenshots, shown together at the end
 };
 
 /** The keys of the sections in the case study, in the designer's order. */
@@ -27,8 +45,44 @@ export function sectionOrder(draft: Draft): string[] {
 /** Collect the text and the images each section's sentences point to. Empty sections are left out. */
 export async function buildCaseStudy(project: Project, draft: Draft, materials: Material[]): Promise<CaseStudy> {
   const used = new Set<string>();
-  const sections: CaseStudy["sections"] = [];
+  const sections: StudySection[] = [];
   let n = 0;
+  const figureOf = async (material: Material): Promise<Figure> => {
+    n += 1;
+    const ext = material.file!.type === "image/png" ? "png" : "jpg";
+    const { width, height } = await size(material.file!);
+    return {
+      material,
+      file: `images/${String(n).padStart(2, "0")}-${slug(material.name) || "image"}.${ext}`,
+      dataUrl: await toDataUrl(material.file!),
+      width,
+      height,
+      frame: frameFor(width, height),
+    };
+  };
+
+  // Cover: the one the designer picked, else the first image the text points to. "none" = no cover.
+  const images = materials.filter((m) => m.type === "image" && m.file);
+  let coverMaterial: Material | undefined;
+  if (draft.cover && draft.cover !== "none") coverMaterial = images.find((m) => m.id === draft.cover);
+  const linked = new Set(
+    visibleSections(draft).flatMap(({ key }) =>
+      (draft.sections[key] ?? []).flatMap((s) => (s.placeholder ? [] : s.sources)),
+    ),
+  );
+  if (!coverMaterial && draft.cover !== "none") coverMaterial = images.find((m) => !linked.has(`material:${m.id}`));
+  if (!coverMaterial && draft.cover !== "none") {
+    for (const { key } of visibleSections(draft)) {
+      for (const s of draft.sections[key] ?? []) {
+        if (s.placeholder) continue;
+        const ref = s.sources.find((r) => r.startsWith("material:") && images.some((m) => `material:${m.id}` === r));
+        if (ref && !coverMaterial) coverMaterial = images.find((m) => `material:${m.id}` === ref);
+      }
+    }
+  }
+  const cover = coverMaterial ? await figureOf(coverMaterial) : null;
+  if (coverMaterial) used.add(coverMaterial.id);
+
   for (const { key, label } of visibleSections(draft)) {
     const sentences = (draft.sections[key] ?? []).filter((s) => !s.placeholder && s.text.trim());
     if (sentences.length === 0) continue;
@@ -37,28 +91,36 @@ export async function buildCaseStudy(project: Project, draft: Draft, materials: 
       for (const ref of s.sources) {
         const [kind, id] = ref.split(":");
         if (kind !== "material" || used.has(id)) continue;
-        const material = materials.find((m) => m.id === id && m.type === "image" && m.file);
+        const material = images.find((m) => m.id === id);
         if (!material) continue;
         used.add(id);
-        n += 1;
-        const ext = material.file!.type === "image/png" ? "png" : "jpg";
-        const { width, height } = await size(material.file!);
-        figures.push({
-          material,
-          file: `images/${String(n).padStart(2, "0")}-${slug(material.name) || "image"}.${ext}`,
-          dataUrl: await toDataUrl(material.file!),
-          width,
-          height,
-          frame: frameFor(width, height),
-        });
+        figures.push(await figureOf(material));
       }
     }
-    sections.push({ key, label, text: sentences.map((s) => s.text.trim()).join(" "), figures });
+    const list = sentences.map((s) => s.text.trim());
+    sections.push({ key, label, text: list.join(" "), sentences: list, figures });
   }
+
+  // Tagline: the first sentence of the opening section (the designer's own words), moved up into the hero
+  const tagline = sections[0]?.sentences[0] ?? "";
+  if (sections[0]) {
+    sections[0].sentences = sections[0].sentences.slice(1);
+    sections[0].text = sections[0].sentences.join(" ");
+    if (sections[0].sentences.length === 0 && sections[0].figures.length === 0) sections.shift();
+  }
+
+  // Gallery: screenshots that no sentence points to still belong in the case study
+  const gallery: Figure[] = [];
+  for (const m of images) if (!used.has(m.id)) gallery.push(await figureOf(m));
   return {
     title: project.name,
     meta: [project.role, project.timeframe].filter(Boolean).join(" · "),
+    role: project.role,
+    timeframe: project.timeframe,
+    tagline,
+    cover,
     sections,
+    gallery,
   };
 }
 
@@ -70,94 +132,261 @@ export function frameFor(width: number, height: number): Frame {
 }
 
 /* ---------- Web page ---------- */
-export function toHtml(cs: CaseStudy, t: Theme = theme()): string {
-  const figure = (f: Figure) => {
-    const img = `<img src="${f.dataUrl}" alt="${esc(f.material.caption || f.material.name)}" width="${f.width}" height="${f.height}">`;
-    const framed =
-      f.frame === "phone"
-        ? `<div class="phone"><span class="notch"></span>${img}</div>`
-        : f.frame === "browser"
-          ? `<div class="browser"><div class="bar"><i></i><i></i><i></i></div>${img}</div>`
-          : `<div class="card">${img}</div>`;
-    return `
-      <figure>
-        <div class="stage">${framed}</div>
-        ${f.material.caption ? `<figcaption>${esc(f.material.caption)}</figcaption>` : ""}
-      </figure>`;
-  };
-  const body = cs.sections
-    .map(
-      (s, i) => `
-    <section>
-      <p class="num">${String(i + 1).padStart(2, "0")}</p>
-      <h2>${esc(s.label)}</h2>
-      <p class="text">${esc(s.text)}</p>${s.figures.map(figure).join("")}
-    </section>`,
-    )
-    .join("");
+
+// How each kind of section is laid out
+type Kind = "intro" | "statement" | "steps" | "cards" | "highlight" | "list";
+const KIND: Record<string, Kind> = {
+  context: "intro",
+  problem: "statement",
+  process: "steps",
+  decisions: "cards",
+  outcome: "highlight",
+  reflection: "list",
+};
+
+export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "editorial"): string {
   const dark = t.key === "ink";
+  const total = cs.sections.length;
+  const pad = (i: number) => String(i).padStart(2, "0");
+
+  const frameHtml = (f: Figure) => {
+    const img = `<img src="${f.dataUrl}" alt="${esc(f.material.caption || f.material.name)}" width="${f.width}" height="${f.height}" loading="lazy">`;
+    if (f.frame === "phone") return `<div class="phone"><span class="notch"></span>${img}</div>`;
+    if (f.frame === "browser") return `<div class="browser"><div class="bar"><i></i><i></i><i></i></div>${img}</div>`;
+    return `<div class="card-img">${img}</div>`;
+  };
+  const caption = (list: Figure[]) => {
+    const caps = list.map((f) => f.material.caption).filter(Boolean);
+    return caps.length ? `<figcaption>${caps.map(esc).join(" · ")}</figcaption>` : "";
+  };
+  // Phones sit side by side on one stage; wide images get a stage each
+  const figures = (list: Figure[]) => {
+    if (!list.length) return "";
+    const phones = list.filter((f) => f.frame === "phone");
+    const others = list.filter((f) => f.frame !== "phone");
+    const out: string[] = [];
+    for (let i = 0; i < phones.length; i += 3) {
+      const group = phones.slice(i, i + 3);
+      out.push(`<figure><div class="stage phones">${group.map(frameHtml).join("")}</div>${caption(group)}</figure>`);
+    }
+    const pairs = others.filter((f) => f.frame === "card");
+    const wides = others.filter((f) => f.frame !== "card");
+    for (const f of wides) out.push(`<figure><div class="stage">${frameHtml(f)}</div>${caption([f])}</figure>`);
+    if (pairs.length > 1)
+      out.push(`<div class="duo">${pairs.map((f) => `<figure><div class="stage">${frameHtml(f)}</div>${caption([f])}</figure>`).join("")}</div>`);
+    else for (const f of pairs) out.push(`<figure><div class="stage">${frameHtml(f)}</div>${caption([f])}</figure>`);
+    return `<div class="figs">${out.join("")}</div>`;
+  };
+
+  const content = (s: StudySection, kind: Kind) => {
+    const many = s.sentences.length > 1;
+    if (kind === "statement") return `<p class="statement">${esc(s.text)}</p>`;
+    if (kind === "steps" && many)
+      return `<ol class="steps">${s.sentences.map((x, i) => `<li><span class="k">Step ${pad(i + 1)}</span><p>${esc(x)}</p></li>`).join("")}</ol>`;
+    if (kind === "cards" && many)
+      return `<div class="cards">${s.sentences.map((x, i) => `<div class="c"><span class="k">${pad(i + 1)}</span><p>${esc(x)}</p></div>`).join("")}</div>`;
+    if (kind === "list" && many)
+      return `<ul class="learn">${s.sentences.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    if (kind === "highlight") return `<p class="big">${esc(s.text)}</p>`;
+    return `<p class="lead">${esc(s.text)}</p>`;
+  };
+
+  const sections = cs.sections
+    .map((s, i) => {
+      const kind = KIND[s.key] ?? "intro";
+      const num = layout === "editorial" ? `${pad(i + 1)}/${pad(total)}` : pad(i + 1);
+      const inner = `
+        <div class="head"><p class="num">${num}</p><h2>${esc(s.label)}</h2></div>
+        <div class="body">${s.sentences.length ? content(s, kind) : ""}</div>`;
+      const panel = kind === "highlight";
+      return `
+  <section class="sec k-${kind}${panel ? " panel" : ""}">
+    <div class="wrap">
+      ${panel ? `<div class="panel-box"><div class="grid">${inner}</div>${figures(s.figures)}</div>` : `<div class="grid">${inner}</div>${figures(s.figures)}`}
+    </div>
+  </section>`;
+    })
+    .join("");
+
+  const metaItems = [
+    ["Role", cs.role],
+    ["Timeline", cs.timeframe],
+  ].filter(([, v]) => v);
+  const meta = `<dl class="meta">${metaItems.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+  const cover = cs.cover
+    ? `<div class="cover"><div class="stage${cs.cover.frame === "phone" ? " phones" : ""}">${frameHtml(cs.cover)}</div></div>`
+    : "";
+
+  const hero =
+    layout === "editorial"
+      ? `
+  <header class="hero">
+    <div class="wrap">
+      <div class="topline"><span>Case study</span><span>${esc(cs.timeframe)}</span></div>
+      <div class="hero-grid">
+        <h1>${esc(cs.title)}</h1>
+        ${cs.tagline ? `<p class="tagline">${esc(cs.tagline)}</p>` : ""}
+      </div>
+      ${cover}
+      ${meta}
+    </div>
+  </header>`
+      : `
+  <header class="hero">
+    <div class="wrap">
+      <h1>${esc(cs.title)}</h1>
+      ${cover}
+      ${meta}
+      ${cs.tagline ? `<p class="tagline">${esc(cs.tagline)}</p>` : ""}
+    </div>
+  </header>`;
+
+  // The highlight panel is always the inverse of the page: dark on light looks, light on Ink
+  const panelBg = t.fg;
+  const panelFg = t.bg;
+  const display =
+    layout === "editorial"
+      ? `"Space Grotesk", ${t.heading}`
+      : `"Inter Tight", Inter, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(cs.title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@700;800&family=Space+Grotesk:wght@400;500&display=swap" rel="stylesheet">
 <style>
-  :root { --bg: ${t.bg}; --fg: ${t.fg}; --muted: ${t.muted}; --line: ${t.line}; --frame: ${t.frame}; }
+  :root { --bg: ${t.bg}; --fg: ${t.fg}; --muted: ${t.muted}; --line: ${t.line}; --frame: ${t.frame};
+    --s0: ${t.stage[0]}; --s1: ${t.stage[1]}; --panel: ${panelBg}; --panel-fg: ${panelFg};
+    --display: ${display}; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg);
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--fg); -webkit-font-smoothing: antialiased;
     font: 18px/1.7 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 88px 28px 104px; }
-  header { padding-bottom: 40px; border-bottom: 1px solid var(--line); }
-  .kicker { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 16px; }
-  h1 { font-family: ${t.heading}; font-size: clamp(36px, 6vw, 56px); line-height: 1.08; letter-spacing: -0.02em; margin: 0; font-weight: 650; }
-  .meta { color: var(--muted); margin: 16px 0 0; font-size: 17px; }
-  section { margin-top: 72px; }
-  .num { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; font-variant-numeric: tabular-nums; }
-  h2 { font-family: ${t.heading}; font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 14px; font-weight: 600; }
-  .text { margin: 0; max-width: 640px; }
-  figure { margin: 32px 0 0; }
-  .stage { display: flex; justify-content: center; align-items: center; padding: clamp(24px, 6vw, 56px);
-    border-radius: 20px; background: linear-gradient(135deg, ${t.stage[0]}, ${t.stage[1]}); }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 40px); }
+  h1, h2 { font-family: var(--display); margin: 0; }
+  p { margin: 0; }
+
+  /* Hero */
+  .hero { padding: clamp(48px, 8vw, 96px) 0 clamp(24px, 4vw, 40px); }
+  .topline { display: flex; justify-content: space-between; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+  .hero-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 48px; align-items: end; margin-top: clamp(28px, 5vw, 56px); }
+  .editorial h1 { font-weight: 400; font-size: clamp(48px, 8.2vw, 112px); line-height: 0.98; letter-spacing: -0.035em; }
+  .minimal h1 { font-weight: 800; text-transform: uppercase; font-size: clamp(44px, 7.4vw, 96px); line-height: 0.95; letter-spacing: -0.025em; max-width: 14ch; }
+  .tagline { font-size: clamp(19px, 2vw, 22px); line-height: 1.45; color: var(--muted); }
+  .minimal .tagline { max-width: 760px; margin: 40px auto 0; color: var(--fg); font-size: clamp(20px, 2.2vw, 26px); line-height: 1.45; }
+  .cover { margin-top: clamp(36px, 6vw, 64px); }
+  .cover .stage { min-height: clamp(280px, 42vw, 520px); }
+  .meta { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin: 36px 0 0; padding-top: 24px; border-top: 1px solid var(--line); }
+  .meta div { margin: 0; }
+  .meta dt { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .meta dd { margin: 6px 0 0; font-size: 17px; font-weight: 500; }
+  .minimal .meta { display: block; border: 0; padding: 0; margin-top: 40px; }
+  .minimal .meta div { display: flex; gap: 10px; font-size: 14px; line-height: 2; text-transform: uppercase; letter-spacing: 0.04em; }
+  .minimal .meta dt { font-size: inherit; letter-spacing: inherit; } .minimal .meta dt::after { content: ":"; }
+  .minimal .meta dd { margin: 0; font-size: inherit; font-weight: 500; }
+
+  /* Sections */
+  .sec { padding: clamp(56px, 8vw, 104px) 0 0; }
+  .grid { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(24px, 5vw, 72px); align-items: start; }
+  .minimal .grid { display: block; max-width: 780px; margin: 0 auto; border-top: 1px solid var(--line); padding-top: clamp(40px, 6vw, 64px); }
+  .num { font-size: 13px; font-weight: 500; letter-spacing: 0.06em; color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+  .editorial h2 { font-weight: 400; font-size: clamp(34px, 4.6vw, 60px); line-height: 1.02; letter-spacing: -0.03em; }
+  .minimal h2 { font-weight: 800; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.05; letter-spacing: -0.025em; margin-bottom: 24px; }
+  .minimal .num { display: none; }
+  .lead { font-size: 19px; line-height: 1.7; }
+  .statement { font-family: var(--display); font-size: clamp(24px, 2.8vw, 34px); line-height: 1.3; letter-spacing: -0.015em; }
+  .minimal .statement { font-family: Inter, sans-serif; font-weight: 500; }
+  .big { font-family: var(--display); font-size: clamp(24px, 3vw, 38px); line-height: 1.28; letter-spacing: -0.02em; }
+  .k { display: block; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+  .steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; counter-reset: s; }
+  .steps li { position: relative; padding: 22px 22px 24px; border-radius: 24px; background: linear-gradient(160deg, var(--s0), var(--s1)); font-size: 16.5px; line-height: 1.55; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .cards .c { padding: 24px; border: 1px solid var(--line); border-radius: 24px; font-size: 16.5px; line-height: 1.55; }
+  .cards .k { font-family: var(--display); font-size: 40px; letter-spacing: -0.03em; text-transform: none; color: var(--fg); line-height: 1; margin-bottom: 18px; }
+  .learn { list-style: none; padding: 0; margin: 0; }
+  .learn li { position: relative; padding: 18px 0 18px 40px; border-top: 1px solid var(--line); font-size: 18px; line-height: 1.55; }
+  .learn li:last-child { border-bottom: 1px solid var(--line); }
+  .learn li::before { content: "→"; position: absolute; left: 4px; top: 18px; color: var(--muted); }
+
+  /* Dark highlight panel (Outcome) */
+  .panel-box { background: var(--panel); color: var(--panel-fg); border-radius: clamp(24px, 3vw, 40px); padding: clamp(32px, 5vw, 72px); }
+  .panel-box .num, .panel-box .k { color: color-mix(in srgb, var(--panel-fg) 60%, transparent); }
+  .minimal .panel-box .grid { border-top: 0; padding-top: 0; }
+  .panel-box .stage { background: color-mix(in srgb, var(--panel-fg) 8%, transparent); }
+
+  /* Images */
+  .figs { display: grid; gap: 20px; margin-top: clamp(32px, 4vw, 48px); }
+  .minimal .figs { max-width: 1000px; margin-left: auto; margin-right: auto; }
+  figure { margin: 0; }
+  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .stage { display: flex; justify-content: center; align-items: center; gap: clamp(16px, 4vw, 48px); padding: clamp(24px, 6vw, 72px);
+    border-radius: clamp(20px, 2.4vw, 32px); background: linear-gradient(140deg, var(--s0), var(--s1)); overflow: hidden; }
   .stage img { display: block; width: 100%; height: auto; }
-  .phone { position: relative; width: min(300px, 70%); padding: 10px; border-radius: 40px; background: var(--frame);
-    box-shadow: 0 30px 60px -30px rgba(0,0,0,${dark ? 0.8 : 0.45}); }
-  .phone img { border-radius: 30px; }
-  .notch { position: absolute; top: 18px; left: 50%; width: 30%; height: 18px; margin-left: -15%; border-radius: 99px; background: var(--frame); z-index: 1; }
-  .browser { width: 100%; overflow: hidden; border-radius: 12px; background: ${dark ? "#2a2d35" : "#ffffff"};
-    box-shadow: 0 30px 60px -30px rgba(0,0,0,${dark ? 0.8 : 0.4}); }
-  .bar { display: flex; gap: 7px; align-items: center; height: 34px; padding: 0 14px; border-bottom: 1px solid ${dark ? "#3a3d46" : "#ececec"}; }
+  .phone { position: relative; width: min(280px, 30%); min-width: 150px; padding: 9px; border-radius: 42px; background: var(--frame);
+    box-shadow: 0 40px 80px -40px rgba(0,0,0,${dark ? 0.9 : 0.5}); }
+  .stage.phones .phone:only-child { width: min(300px, 62%); }
+  .phone img { border-radius: 34px; }
+  .notch { position: absolute; top: 17px; left: 50%; width: 30%; height: 20px; margin-left: -15%; border-radius: 99px; background: var(--frame); z-index: 1; }
+  .browser { width: 100%; max-width: 980px; overflow: hidden; border-radius: 14px; background: ${dark ? "#2a2d35" : "#ffffff"};
+    box-shadow: 0 40px 80px -40px rgba(0,0,0,${dark ? 0.9 : 0.45}); }
+  .bar { display: flex; gap: 7px; align-items: center; height: 36px; padding: 0 16px; border-bottom: 1px solid ${dark ? "#3a3d46" : "#ececec"}; }
   .bar i { width: 10px; height: 10px; border-radius: 50%; background: ${dark ? "#4a4e58" : "#dcdcd8"}; }
-  .card { width: min(560px, 100%); }
-  .card img { border-radius: 14px; box-shadow: 0 30px 60px -30px rgba(0,0,0,${dark ? 0.8 : 0.4}); }
-  figcaption { color: var(--muted); font-size: 15px; margin-top: 12px; text-align: center; }
-  footer { margin-top: 88px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  .card-img { width: min(640px, 100%); }
+  .card-img img { border-radius: 16px; box-shadow: 0 40px 80px -40px rgba(0,0,0,${dark ? 0.9 : 0.45}); }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 12px; }
+  .panel-box figcaption { color: color-mix(in srgb, var(--panel-fg) 60%, transparent); }
+
+  footer { margin-top: clamp(72px, 10vw, 128px); padding: 28px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; }
+  footer a { color: inherit; }
+
+  @media (max-width: 760px) {
+    .hero-grid, .grid { grid-template-columns: 1fr; gap: 20px; }
+    .duo { grid-template-columns: 1fr; }
+    .meta { grid-template-columns: 1fr 1fr; }
+    .phone { width: 44%; }
+  }
 </style>
 </head>
-<body>
-<main>
-  <header>
-    <p class="kicker">Case study</p>
-    <h1>${esc(cs.title)}</h1>
-    ${cs.meta ? `<p class="meta">${esc(cs.meta)}</p>` : ""}
-  </header>${body}
-  <footer>Written with CaseProof.</footer>
+<body class="${layout}">
+${hero}
+<main>${sections}${
+    cs.gallery.length
+      ? `
+  <section class="sec k-gallery">
+    <div class="wrap">
+      <div class="grid"><div class="head"><h2>Gallery</h2></div><div class="body"></div></div>
+      ${figures(cs.gallery)}
+    </div>
+  </section>`
+      : ""
+  }
 </main>
+<footer><div class="wrap"><span>${esc(cs.title)}</span><a href="#">Back to top ↑</a></div></footer>
 </body>
 </html>`;
 }
 
 /* ---------- Markdown ---------- */
 export function toMarkdown(cs: CaseStudy): string {
+  const img = (f: Figure) => {
+    const alt = (f.material.caption || f.material.name).replace(/[[\]]/g, "");
+    return `![${alt}](${f.file.replace(/\.(jpg|png)$/, ".png")})` + (f.material.caption ? `\n*${f.material.caption}*` : "");
+  };
   const parts = [`# ${cs.title}`];
   if (cs.meta) parts.push(`*${cs.meta}*`);
+  if (cs.tagline) parts.push(`> ${cs.tagline}`);
+  if (cs.cover) parts.push(img(cs.cover));
   for (const s of cs.sections) {
-    parts.push(`## ${s.label}`, s.text);
-    for (const f of s.figures) {
-      const alt = (f.material.caption || f.material.name).replace(/[[\]]/g, "");
-      parts.push(`![${alt}](${f.file.replace(/\.(jpg|png)$/, ".png")})` + (f.material.caption ? `\n*${f.material.caption}*` : ""));
-    }
+    parts.push(`## ${s.label}`);
+    if (s.text) parts.push(s.text);
+    for (const f of s.figures) parts.push(img(f));
   }
+  if (cs.gallery.length) parts.push("## Gallery", ...cs.gallery.map(img));
   return parts.join("\n\n") + "\n";
 }
 
@@ -167,8 +396,9 @@ export async function toMarkdownZip(cs: CaseStudy, t: Theme = theme()): Promise<
   const files: { name: string; data: Uint8Array }[] = [
     { name: `${folder}/case-study.md`, data: new TextEncoder().encode(toMarkdown(cs)) },
   ];
-  for (const s of cs.sections) {
-    for (const f of s.figures) {
+  const all = [...(cs.cover ? [cs.cover] : []), ...cs.sections.flatMap((x) => x.figures), ...cs.gallery];
+  {
+    for (const f of all) {
       const png = await renderFramed(f, t);
       files.push({
         name: `${folder}/${f.file.replace(/\.(jpg|png)$/, ".png")}`,

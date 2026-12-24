@@ -243,7 +243,7 @@ export default function InterviewStep({
       {/* Current question */}
       {!finished && (
         <div className={`mt-8 grid gap-6 ${about ? "lg:grid-cols-[1fr_280px]" : "max-w-3xl"}`}>
-          <div className="rounded-3xl border border-line p-6 sm:p-8">
+          <div className="card p-6 sm:p-8">
             {asking && !open && <p className="text-base text-muted">Thinking of a question…</p>}
             {error && !open && (
               <div role="alert">
@@ -336,7 +336,7 @@ export default function InterviewStep({
 
       {/* Finished */}
       {finished && (
-        <div className="mt-8 rounded-3xl border border-line p-8">
+        <div className="mt-8 card p-8">
           <h2 className="text-2xl font-semibold tracking-tight">Interview done</h2>
           <p className="mt-2 text-base text-muted">
             You answered {done.filter((a) => a.status === "answered").length} questions
@@ -360,7 +360,7 @@ export default function InterviewStep({
       {done.length > 0 && (
         <div className="mt-12">
           <h2 className="text-lg font-semibold">Your answers</h2>
-          <ol className="mt-4 divide-y divide-line border-y border-line">
+          <ol className="card mt-4 divide-y divide-line px-6">
             {done.map((a, i) => (
               <EarlierAnswer key={a.id} index={i + 1} answer={a} onSave={edit} />
             ))}

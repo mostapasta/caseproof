@@ -18,6 +18,7 @@ import type { ChatTurn, EditResult } from "@/lib/ai/editor";
 import {
   buildCaseStudy,
   download,
+  LAYOUTS,
   sectionOrder,
   slug,
   toHtml,
@@ -64,8 +65,9 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
     };
   }, [project, draft, materials]);
 
-  const look = getTheme(draft?.theme);
-  const html = useMemo(() => (study ? toHtml(study, look) : ""), [study, look]);
+  const layout = draft?.layout ?? "editorial";
+  const look = getTheme(draft?.theme ?? (layout === "editorial" ? "sand" : "paper"));
+  const html = useMemo(() => (study ? toHtml(study, look, layout) : ""), [study, look, layout]);
   const name = slug(project.name) || "case-study";
 
   async function update(patch: Partial<Draft>) {
@@ -78,7 +80,7 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
     return (
       <section className="max-w-2xl">
         <Heading />
-        <div className="mt-10 rounded-3xl border border-line p-8">
+        <div className="mt-10 card p-8">
           <p className="text-lg font-medium">There’s nothing to export yet</p>
           <p className="mt-2 text-base text-muted">Write at least one section in the draft first.</p>
           <button type="button" className={`${btnPrimary} mt-6`} onClick={onBack}>
@@ -185,7 +187,13 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
             onRestore={(key) => update({ hidden: (draft.hidden ?? []).filter((k) => k !== key) })}
             onAdd={addSection}
           />
+          <LayoutPicker value={layout} onChange={(key) => update({ layout: key })} />
           <LookPicker value={look.key} onChange={(key) => update({ theme: key })} />
+          <CoverPicker
+            materials={materials}
+            value={draft.cover ?? ""}
+            onChange={(cover) => update({ cover })}
+          />
         </div>
 
         {/* Middle: live preview */}
@@ -252,7 +260,7 @@ function Outline({
   const iconBtn = `flex h-7 w-7 items-center justify-center rounded-lg text-sm hover:bg-white disabled:opacity-30 ${focusRing}`;
 
   return (
-    <div className="rounded-3xl border border-line p-4">
+    <div className="card p-4">
       <p className="px-2 text-sm font-semibold">Sections</p>
       <p className="mt-0.5 px-2 text-xs text-muted">Drag to reorder</p>
       <ol className="mt-3 space-y-1" aria-label="Section order">
@@ -456,10 +464,106 @@ function AddSectionForm({
   );
 }
 
+/* ---------- Layout: how sections are placed on the page ---------- */
+function LayoutPicker({ value, onChange }: { value: string; onChange: (key: "editorial" | "minimal") => void }) {
+  return (
+    <fieldset className="card p-4">
+      <legend className="sr-only">Layout</legend>
+      <p className="px-2 text-sm font-semibold" aria-hidden>
+        Layout
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {LAYOUTS.map((l) => {
+          const on = l.key === value;
+          return (
+            <button
+              key={l.key}
+              type="button"
+              aria-pressed={on}
+              title={l.hint}
+              onClick={() => onChange(l.key)}
+              className={`rounded-2xl border p-2 text-left transition ${focusRing} ${
+                on ? "border-foreground ring-1 ring-foreground" : "border-line hover:border-foreground/40"
+              }`}
+            >
+              <LayoutThumb kind={l.key} />
+              <span className="mt-1.5 block px-0.5 text-sm font-medium">{l.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+// Tiny wireframes of each layout, so the choice is visual
+function LayoutThumb({ kind }: { kind: "editorial" | "minimal" }) {
+  return (
+    <svg viewBox="0 0 80 60" className="block h-auto w-full rounded-xl bg-surface" aria-hidden>
+      {kind === "editorial" ? (
+        <>
+          <rect x="8" y="8" width="34" height="6" rx="1.5" fill="#16181d" />
+          <rect x="48" y="9" width="24" height="2" rx="1" fill="#a2a6b2" />
+          <rect x="48" y="13" width="18" height="2" rx="1" fill="#a2a6b2" />
+          <rect x="8" y="20" width="64" height="14" rx="3" fill="#e3e3de" />
+          <rect x="8" y="39" width="18" height="4" rx="1" fill="#16181d" />
+          <rect x="34" y="39" width="38" height="2" rx="1" fill="#a2a6b2" />
+          <rect x="34" y="43" width="30" height="2" rx="1" fill="#a2a6b2" />
+          <rect x="8" y="49" width="64" height="8" rx="3" fill="#16181d" />
+        </>
+      ) : (
+        <>
+          <rect x="8" y="8" width="44" height="7" rx="1.5" fill="#16181d" />
+          <rect x="8" y="17" width="30" height="7" rx="1.5" fill="#16181d" />
+          <rect x="8" y="28" width="64" height="14" rx="3" fill="#e3e3de" />
+          <rect x="22" y="46" width="22" height="4" rx="1" fill="#16181d" />
+          <rect x="22" y="52" width="36" height="2" rx="1" fill="#a2a6b2" />
+          <rect x="22" y="55.5" width="30" height="2" rx="1" fill="#a2a6b2" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/* ---------- Cover image ---------- */
+function CoverPicker({
+  materials,
+  value,
+  onChange,
+}: {
+  materials: Material[];
+  value: string;
+  onChange: (cover: string) => void;
+}) {
+  const images = materials.filter((m) => m.type === "image");
+  if (images.length === 0) return null;
+  return (
+    <div className="card p-4">
+      <label htmlFor="cover" className="px-2 text-sm font-semibold">
+        Cover image
+      </label>
+      <select
+        id="cover"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`mt-2 h-10 w-full rounded-xl border border-line bg-white px-3 text-[15px] ${focusRing}`}
+      >
+        <option value="">Automatic</option>
+        {images.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.caption || m.name}
+          </option>
+        ))}
+        <option value="none">No cover</option>
+      </select>
+    </div>
+  );
+}
+
 /* ---------- Look: one consistent style for the whole case study ---------- */
 function LookPicker({ value, onChange }: { value: string; onChange: (key: string) => void }) {
   return (
-    <fieldset className="rounded-3xl border border-line p-4">
+    <fieldset className="card p-4">
       <legend className="sr-only">Look</legend>
       <p className="px-2 text-sm font-semibold" aria-hidden>
         Look
@@ -506,7 +610,7 @@ function Preview({ html }: { html: string }) {
   }, [html]);
 
   return (
-    <div className="flex min-w-0 flex-col overflow-hidden rounded-3xl border border-line bg-surface xl:sticky xl:top-24 xl:h-[calc(100vh-8rem)]">
+    <div className="flex min-w-0 flex-col overflow-hidden card bg-surface xl:sticky xl:top-24 xl:h-[calc(100vh-8rem)]">
       <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-line bg-white px-4" aria-hidden>
         <span className="h-2.5 w-2.5 rounded-full bg-line" />
         <span className="h-2.5 w-2.5 rounded-full bg-line" />
@@ -644,7 +748,7 @@ function Chat({
   return (
     <aside
       aria-label="AI chat"
-      className="flex flex-col rounded-3xl border border-line xl:sticky xl:top-24 xl:h-[calc(100vh-8rem)] xl:self-start"
+      className="flex flex-col card xl:sticky xl:top-24 xl:h-[calc(100vh-8rem)] xl:self-start"
     >
       <div className="border-b border-line px-5 py-4">
         <p className="text-base font-semibold">Ask the AI</p>
