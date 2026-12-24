@@ -12,6 +12,7 @@ import ExportStep from "./ExportStep";
 import InterviewStep from "./InterviewStep";
 import UploadStep from "./UploadStep";
 import ReadStep from "./ReadStep";
+import StoryStep from "./StoryStep";
 
 export default function ProjectView() {
   const { id } = useParams<{ id: string }>();
@@ -45,14 +46,25 @@ export default function ProjectView() {
   }
 
   // Started on the one-screen Start: Vera reads the work first, on its own screen
-  if (project.flow === "read" && project.step === "upload") {
+  if (project.flow === "read") {
+    // Two screens: what Vera found, then the case study page
+    const move = async (step: Step) => {
+      const next = await updateProject(project.id, { step });
+      if (next) setProject(next);
+      window.scrollTo({ top: 0 });
+    };
+    const onPage = project.step !== "upload";
     return (
       <>
         <AppHeader wide>
           <p className="truncate text-sm text-muted">{project.name}</p>
         </AppHeader>
-        <main className="mx-auto w-full max-w-[1200px] flex-1 px-6 py-14">
-          <ReadStep project={project} onContinue={() => goTo("interview")} />
+        <main className={`mx-auto w-full flex-1 px-6 ${onPage ? "max-w-[1400px] py-8" : "max-w-[1200px] py-14"}`}>
+          {onPage ? (
+            <StoryStep project={project} onBack={() => move("upload")} />
+          ) : (
+            <ReadStep project={project} onContinue={() => move("draft")} />
+          )}
         </main>
       </>
     );

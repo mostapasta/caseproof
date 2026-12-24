@@ -132,15 +132,33 @@ export function practiceRead(item: ReadableItem): ItemNotes {
     };
   }
 
-  // Walk the text: "[Page 3]" markers set the place, "Heading:" lines set the topic
+  // Documents and web pages wrap sentences over several lines: join them back into paragraphs first.
+  // A "[Page n]" marker, a "Heading:" line or a short title line starts a new paragraph.
+  const isBreak = (l: string) => /^\[Page \d+\]$/.test(l) || /^[A-Za-z &]{2,30}:/.test(l) || (!/[.!?,;]$/.test(l) && l.split(/\s+/).length <= 4);
+  const paragraphs: string[] = [];
+  for (const raw of text.split("\n")) {
+    const l = raw.trim();
+    if (!l) continue;
+    const last = paragraphs.length - 1;
+    if (item.type !== "text" && last >= 0 && !isBreak(l) && !isBreak(paragraphs[last]) && !/[.!?]$/.test(paragraphs[last]))
+      paragraphs[last] += ` ${l}`;
+    else paragraphs.push(l);
+  }
+
+  // Walk the text: "[Page 3]" markers set the place, "Heading:" lines and short titles set the topic
   let where = "";
   let topic: FactTopic | null = null;
-  for (const raw of text.split("\n")) {
+  for (const raw of paragraphs) {
     const line = raw.trim();
     if (!line) continue;
     const page = line.match(/^\[Page (\d+)\]$/);
     if (page) {
       where = `page ${page[1]}`;
+      continue;
+    }
+    if (!/[.!?:]$/.test(line) && line.split(/\s+/).length <= 4) {
+      const t = headingTopic(line);
+      if (t) topic = t;
       continue;
     }
     // A line can hold several "Label: text" parts ("Team: 3 students. My role: research.")

@@ -167,7 +167,7 @@ function Reading({
                   <p className="truncate text-[15px] font-medium">
                     <span className="text-muted">M{i + 1}</span> {m.type === "link" ? m.url?.replace(/^https?:\/\//, "") : m.name}
                   </p>
-                  <p className={`truncate text-sm ${p.state === "error" ? "text-foreground" : "text-muted"}`}>{p.line}</p>
+                  <p className={`text-sm ${p.state === "error" ? "line-clamp-2 text-foreground" : "truncate text-muted"}`}>{p.line}</p>
                 </div>
                 <Status state={p.state} />
               </li>
@@ -526,6 +526,9 @@ async function post(url: string, body: unknown) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(240_000), // never wait forever: an item that takes this long is marked unread
+  }).catch((e) => {
+    throw new Error(e?.name === "TimeoutError" ? "This took too long. Try again later." : "Vera couldn’t reach its server.");
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error ?? "Something went wrong.");

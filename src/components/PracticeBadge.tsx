@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { focusRing } from "./ui";
 
-// A small badge in the header when no Claude API key is set. Click it to see what that means.
+// A small badge in the header when no AI key (Claude or Gemini) is set. Click it to see what that means.
 let cached: Promise<boolean> | null = null;
 const isPractice = () =>
   (cached ??= fetch("/api/status")
@@ -49,8 +49,9 @@ export default function PracticeBadge() {
         <div className="absolute left-0 top-9 z-20 w-72 rounded-2xl border border-line bg-white p-4 text-sm leading-relaxed shadow-[0_12px_32px_-12px_rgba(22,24,29,0.25)]">
           <p className="font-semibold">No AI connected yet</p>
           <p className="mt-1 text-muted">
-            You get sample questions, and simple rules write and check the draft. Add your Claude API
-            key to <code className="text-foreground">.env.local</code> and restart the app for real AI.
+            Simple rules read your work and write the draft, so Vera can’t look at screens yet. Add a free
+            Gemini key or a Claude key to <code className="text-foreground">.env.local</code> and restart the
+            app for real AI.
           </p>
         </div>
       )}

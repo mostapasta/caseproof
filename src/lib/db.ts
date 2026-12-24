@@ -3,6 +3,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { Answer, Material, Project } from "./types";
 import type { Draft } from "./draft";
 import type { Analysis } from "./analysis";
+import type { Story } from "./story";
 
 interface CaseProofDB extends DBSchema {
   projects: {
@@ -28,13 +29,17 @@ interface CaseProofDB extends DBSchema {
     key: string; // what Vera found in the project's work, keyed by projectId
     value: Analysis;
   };
+  stories: {
+    key: string; // the finished case study, keyed by projectId
+    value: Story;
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<CaseProofDB>> | null = null;
 
 function db() {
   if (!dbPromise) {
-    dbPromise = openDB<CaseProofDB>("caseproof", 5, {
+    dbPromise = openDB<CaseProofDB>("caseproof", 6, {
       upgrade(database, oldVersion) {
         if (oldVersion < 1) {
           const projects = database.createObjectStore("projects", { keyPath: "id" });
@@ -53,6 +58,9 @@ function db() {
         }
         if (oldVersion < 5) {
           database.createObjectStore("analyses", { keyPath: "projectId" });
+        }
+        if (oldVersion < 6) {
+          database.createObjectStore("stories", { keyPath: "projectId" });
         }
       },
     });
@@ -110,7 +118,7 @@ export async function touchProject(id: string) {
 
 export async function deleteProject(id: string): Promise<void> {
   const database = await db();
-  const tx = database.transaction(["projects", "materials", "answers", "drafts", "analyses"], "readwrite");
+  const tx = database.transaction(["projects", "materials", "answers", "drafts", "analyses", "stories"], "readwrite");
   const materialKeys = await tx.objectStore("materials").index("by-project").getAllKeys(id);
   const answerKeys = await tx.objectStore("answers").index("by-project").getAllKeys(id);
   await Promise.all([
@@ -118,6 +126,7 @@ export async function deleteProject(id: string): Promise<void> {
     ...answerKeys.map((k) => tx.objectStore("answers").delete(k)),
     tx.objectStore("drafts").delete(id),
     tx.objectStore("analyses").delete(id),
+    tx.objectStore("stories").delete(id),
     tx.objectStore("projects").delete(id),
   ]);
   await tx.done;
@@ -215,5 +224,17 @@ export async function getAnalysis(projectId: string): Promise<Analysis | undefin
 export async function saveAnalysis(analysis: Analysis): Promise<Analysis> {
   const next = { ...analysis, updatedAt: Date.now() };
   await (await db()).put("analyses", next);
+  return next;
+}
+
+/* ---------- The finished case study ---------- */
+
+export async function getStory(projectId: string): Promise<Story | undefined> {
+  return (await db()).get("stories", projectId);
+}
+
+export async function saveStory(story: Story): Promise<Story> {
+  const next = { ...story, updatedAt: Date.now() };
+  await (await db()).put("stories", next);
   return next;
 }

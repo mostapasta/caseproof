@@ -1,7 +1,7 @@
 // AI job 1 · Interviewer
 // Reads the project and the designer's material, and asks the next single question.
 // Runs on the server only, so the API key never reaches the browser.
-import Anthropic from "@anthropic-ai/sdk";
+import { askJson, isPractice } from "./client";
 import { beatOf, guideFor, phaseLabel, phasesFor, questionPlan, SECTION_DEFS, sectionLabel, structureOf, type Phase, type SectionKey } from "@/lib/sections";
 
 export const INTERVIEW_MODEL = "claude-haiku-5-5";
@@ -100,19 +100,14 @@ Ask ONE question for the ${(input.focus.label ?? sectionLabel(input.focus.sectio
 }
 
 export async function askNextQuestion(input: InterviewInput): Promise<NextQuestion> {
-  if (process.env.CASEPROOF_PRACTICE_MODE === "1" || !process.env.ANTHROPIC_API_KEY) {
-    return practiceQuestion(input);
-  }
-  const client = new Anthropic();
-  const message = await client.messages.create({
+  if (isPractice()) return practiceQuestion(input);
+  const parsed = await askJson<NextQuestion>({
     model: INTERVIEW_MODEL,
-    max_tokens: 400,
+    maxTokens: 400,
     system: systemFor(input.structure, input.phases),
-    messages: [{ role: "user", content: describe(input) }],
-    output_config: { format: { type: "json_schema", schema: schemaFor(input.structure, input.phases) } },
+    prompt: describe(input),
+    schema: schemaFor(input.structure, input.phases),
   });
-  const text = message.content.find((b) => b.type === "text")?.text ?? "{}";
-  const parsed = JSON.parse(text) as NextQuestion;
   const known = new Set(input.materials.map((m) => m.id));
   return {
     question: parsed.question,
