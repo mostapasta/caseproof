@@ -27,6 +27,8 @@ export type Draft = {
   projectId: string;
   sections: Record<SectionKey, Sentence[]>;
   flags: Flag[];
+  order?: SectionKey[]; // the designer's order for the finished case study
+  theme?: string; // the look chosen on the export screen
   createdAt: number;
   updatedAt: number;
 };

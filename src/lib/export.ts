@@ -1,22 +1,39 @@
 // Turns a draft into a finished case study: a single web page (images inside) or Markdown + images in a .zip.
 // Runs in the browser. No libraries needed.
 import type { Draft } from "./draft";
-import { SECTIONS } from "./sections";
+import { SECTIONS, sectionLabel, type SectionKey } from "./sections";
+import { theme, type Theme } from "./themes";
 import type { Material, Project } from "./types";
 
-export type Figure = { material: Material; file: string; dataUrl: string };
+export type Frame = "phone" | "browser" | "card";
+export type Figure = {
+  material: Material;
+  file: string;
+  dataUrl: string;
+  width: number;
+  height: number;
+  frame: Frame;
+};
 export type CaseStudy = {
   title: string;
   meta: string;
-  sections: { label: string; text: string; figures: Figure[] }[];
+  sections: { key: SectionKey; label: string; text: string; figures: Figure[] }[];
 };
+
+/** The designer's section order, with any missing sections added at the end. */
+export function sectionOrder(draft: Draft): SectionKey[] {
+  const keys = SECTIONS.map((s) => s.key as SectionKey);
+  const order = (draft.order ?? []).filter((k) => keys.includes(k));
+  return [...order, ...keys.filter((k) => !order.includes(k))];
+}
 
 /** Collect the text and the images each section's sentences point to. Empty sections are left out. */
 export async function buildCaseStudy(project: Project, draft: Draft, materials: Material[]): Promise<CaseStudy> {
   const used = new Set<string>();
   const sections: CaseStudy["sections"] = [];
   let n = 0;
-  for (const { key, label } of SECTIONS) {
+  for (const key of sectionOrder(draft)) {
+    const label = sectionLabel(key);
     const sentences = (draft.sections[key] ?? []).filter((s) => !s.placeholder && s.text.trim());
     if (sentences.length === 0) continue;
     const figures: Figure[] = [];
@@ -29,14 +46,18 @@ export async function buildCaseStudy(project: Project, draft: Draft, materials: 
         used.add(id);
         n += 1;
         const ext = material.file!.type === "image/png" ? "png" : "jpg";
+        const { width, height } = await size(material.file!);
         figures.push({
           material,
           file: `images/${String(n).padStart(2, "0")}-${slug(material.name) || "image"}.${ext}`,
           dataUrl: await toDataUrl(material.file!),
+          width,
+          height,
+          frame: frameFor(width, height),
         });
       }
     }
-    sections.push({ label, text: sentences.map((s) => s.text.trim()).join(" "), figures });
+    sections.push({ key, label, text: sentences.map((s) => s.text.trim()).join(" "), figures });
   }
   return {
     title: project.name,
@@ -45,25 +66,40 @@ export async function buildCaseStudy(project: Project, draft: Draft, materials: 
   };
 }
 
+/** Tall screenshots get a phone frame, wide ones a browser window, the rest a soft card. */
+export function frameFor(width: number, height: number): Frame {
+  if (height / width >= 1.6) return "phone";
+  if (width / height >= 1.25) return "browser";
+  return "card";
+}
+
 /* ---------- Web page ---------- */
-export function toHtml(cs: CaseStudy): string {
+export function toHtml(cs: CaseStudy, t: Theme = theme()): string {
+  const figure = (f: Figure) => {
+    const img = `<img src="${f.dataUrl}" alt="${esc(f.material.caption || f.material.name)}" width="${f.width}" height="${f.height}">`;
+    const framed =
+      f.frame === "phone"
+        ? `<div class="phone"><span class="notch"></span>${img}</div>`
+        : f.frame === "browser"
+          ? `<div class="browser"><div class="bar"><i></i><i></i><i></i></div>${img}</div>`
+          : `<div class="card">${img}</div>`;
+    return `
+      <figure>
+        <div class="stage">${framed}</div>
+        ${f.material.caption ? `<figcaption>${esc(f.material.caption)}</figcaption>` : ""}
+      </figure>`;
+  };
   const body = cs.sections
     .map(
-      (s) => `
+      (s, i) => `
     <section>
+      <p class="num">${String(i + 1).padStart(2, "0")}</p>
       <h2>${esc(s.label)}</h2>
-      <p>${esc(s.text)}</p>${s.figures
-        .map(
-          (f) => `
-      <figure>
-        <img src="${f.dataUrl}" alt="${esc(f.material.caption || f.material.name)}">
-        ${f.material.caption ? `<figcaption>${esc(f.material.caption)}</figcaption>` : ""}
-      </figure>`,
-        )
-        .join("")}
+      <p class="text">${esc(s.text)}</p>${s.figures.map(figure).join("")}
     </section>`,
     )
     .join("");
+  const dark = t.key === "ink";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -71,26 +107,44 @@ export function toHtml(cs: CaseStudy): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(cs.title)}</title>
 <style>
-  :root { --fg: #16181d; --muted: #5b6070; --line: #e3e3de; }
+  :root { --bg: ${t.bg}; --fg: ${t.fg}; --muted: ${t.muted}; --line: ${t.line}; --frame: ${t.frame}; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #fff; color: var(--fg);
+  body { margin: 0; background: var(--bg); color: var(--fg);
     font: 18px/1.7 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  main { max-width: 680px; margin: 0 auto; padding: 72px 24px 96px; }
-  h1 { font-size: 40px; line-height: 1.15; letter-spacing: -0.02em; margin: 0; }
-  .meta { color: var(--muted); margin: 12px 0 0; font-size: 16px; }
-  section { margin-top: 56px; }
-  h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 12px; }
-  p { margin: 0; }
-  figure { margin: 28px 0 0; }
-  img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
-  figcaption { color: var(--muted); font-size: 15px; margin-top: 10px; }
-  footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  main { max-width: 760px; margin: 0 auto; padding: 88px 28px 104px; }
+  header { padding-bottom: 40px; border-bottom: 1px solid var(--line); }
+  .kicker { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 16px; }
+  h1 { font-family: ${t.heading}; font-size: clamp(36px, 6vw, 56px); line-height: 1.08; letter-spacing: -0.02em; margin: 0; font-weight: 650; }
+  .meta { color: var(--muted); margin: 16px 0 0; font-size: 17px; }
+  section { margin-top: 72px; }
+  .num { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; font-variant-numeric: tabular-nums; }
+  h2 { font-family: ${t.heading}; font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 14px; font-weight: 600; }
+  .text { margin: 0; max-width: 640px; }
+  figure { margin: 32px 0 0; }
+  .stage { display: flex; justify-content: center; align-items: center; padding: clamp(24px, 6vw, 56px);
+    border-radius: 20px; background: linear-gradient(135deg, ${t.stage[0]}, ${t.stage[1]}); }
+  .stage img { display: block; width: 100%; height: auto; }
+  .phone { position: relative; width: min(300px, 70%); padding: 10px; border-radius: 40px; background: var(--frame);
+    box-shadow: 0 30px 60px -30px rgba(0,0,0,${dark ? 0.8 : 0.45}); }
+  .phone img { border-radius: 30px; }
+  .notch { position: absolute; top: 18px; left: 50%; width: 30%; height: 18px; margin-left: -15%; border-radius: 99px; background: var(--frame); z-index: 1; }
+  .browser { width: 100%; overflow: hidden; border-radius: 12px; background: ${dark ? "#2a2d35" : "#ffffff"};
+    box-shadow: 0 30px 60px -30px rgba(0,0,0,${dark ? 0.8 : 0.4}); }
+  .bar { display: flex; gap: 7px; align-items: center; height: 34px; padding: 0 14px; border-bottom: 1px solid ${dark ? "#3a3d46" : "#ececec"}; }
+  .bar i { width: 10px; height: 10px; border-radius: 50%; background: ${dark ? "#4a4e58" : "#dcdcd8"}; }
+  .card { width: min(560px, 100%); }
+  .card img { border-radius: 14px; box-shadow: 0 30px 60px -30px rgba(0,0,0,${dark ? 0.8 : 0.4}); }
+  figcaption { color: var(--muted); font-size: 15px; margin-top: 12px; text-align: center; }
+  footer { margin-top: 88px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>${esc(cs.title)}</h1>
-  ${cs.meta ? `<p class="meta">${esc(cs.meta)}</p>` : ""}${body}
+  <header>
+    <p class="kicker">Case study</p>
+    <h1>${esc(cs.title)}</h1>
+    ${cs.meta ? `<p class="meta">${esc(cs.meta)}</p>` : ""}
+  </header>${body}
   <footer>Written with CaseProof.</footer>
 </main>
 </body>
@@ -105,24 +159,98 @@ export function toMarkdown(cs: CaseStudy): string {
     parts.push(`## ${s.label}`, s.text);
     for (const f of s.figures) {
       const alt = (f.material.caption || f.material.name).replace(/[[\]]/g, "");
-      parts.push(`![${alt}](${f.file})` + (f.material.caption ? `\n*${f.material.caption}*` : ""));
+      parts.push(`![${alt}](${f.file.replace(/\.(jpg|png)$/, ".png")})` + (f.material.caption ? `\n*${f.material.caption}*` : ""));
     }
   }
   return parts.join("\n\n") + "\n";
 }
 
-/** A .zip with the .md file and an images folder. */
-export async function toMarkdownZip(cs: CaseStudy): Promise<Blob> {
+/** A .zip with the .md file and an images folder (each image framed in the chosen theme). */
+export async function toMarkdownZip(cs: CaseStudy, t: Theme = theme()): Promise<Blob> {
   const folder = slug(cs.title) || "case-study";
   const files: { name: string; data: Uint8Array }[] = [
     { name: `${folder}/case-study.md`, data: new TextEncoder().encode(toMarkdown(cs)) },
   ];
   for (const s of cs.sections) {
     for (const f of s.figures) {
-      files.push({ name: `${folder}/${f.file}`, data: new Uint8Array(await f.material.file!.arrayBuffer()) });
+      const png = await renderFramed(f, t);
+      files.push({
+        name: `${folder}/${f.file.replace(/\.(jpg|png)$/, ".png")}`,
+        data: new Uint8Array(await png.arrayBuffer()),
+      });
     }
   }
   return zip(files);
+}
+
+/** Draws the framed image (stage + phone/browser/card) into a PNG, matching the web page. */
+export async function renderFramed(f: Figure, t: Theme): Promise<Blob> {
+  const bitmap = await createImageBitmap(f.material.file!);
+  const W = 1600;
+  const pad = 112;
+  const dark = t.key === "ink";
+  let innerW: number;
+  if (f.frame === "phone") innerW = 600;
+  else if (f.frame === "card") innerW = Math.min(1120, W - pad * 2);
+  else innerW = W - pad * 2;
+  const bezel = f.frame === "phone" ? 20 : 0;
+  const bar = f.frame === "browser" ? 68 : 0;
+  const imgW = innerW - bezel * 2;
+  const imgH = Math.round((imgW * f.height) / f.width);
+  const objW = innerW;
+  const objH = imgH + bezel * 2 + bar;
+  const H = objH + pad * 2;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const c = canvas.getContext("2d")!;
+  const g = c.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, t.stage[0]);
+  g.addColorStop(1, t.stage[1]);
+  c.fillStyle = g;
+  rounded(c, 0, 0, W, H, 40);
+  c.fill();
+
+  const x = (W - objW) / 2;
+  const y = pad;
+  c.save();
+  c.shadowColor = `rgba(0,0,0,${dark ? 0.6 : 0.28})`;
+  c.shadowBlur = 80;
+  c.shadowOffsetY = 40;
+  c.fillStyle = f.frame === "phone" ? t.frame : dark ? "#2a2d35" : "#ffffff";
+  rounded(c, x, y, objW, objH, f.frame === "phone" ? 80 : 28);
+  c.fill();
+  c.restore();
+
+  if (f.frame === "browser") {
+    c.fillStyle = dark ? "#4a4e58" : "#dcdcd8";
+    for (let i = 0; i < 3; i++) {
+      c.beginPath();
+      c.arc(x + 32 + i * 30, y + bar / 2, 10, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  c.save();
+  rounded(c, x + bezel, y + bezel + bar, imgW, imgH, f.frame === "phone" ? 60 : f.frame === "card" ? 28 : 0);
+  if (f.frame === "browser") {
+    c.beginPath();
+    c.rect(x, y + bar, imgW, imgH);
+  }
+  c.clip();
+  c.drawImage(bitmap, x + bezel, y + bezel + bar, imgW, imgH);
+  c.restore();
+  if (f.frame === "phone") {
+    c.fillStyle = t.frame;
+    rounded(c, W / 2 - objW * 0.15, y + 36, objW * 0.3, 36, 18);
+    c.fill();
+  }
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b!), "image/png"));
+}
+
+function rounded(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
 }
 
 /* ---------- Helpers ---------- */
@@ -149,6 +277,13 @@ export function download(blob: Blob, filename: string) {
 
 function esc(text: string) {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+async function size(blob: Blob) {
+  const b = await createImageBitmap(blob);
+  const out = { width: b.width, height: b.height };
+  b.close();
+  return out;
 }
 
 function toDataUrl(blob: Blob): Promise<string> {

@@ -25,7 +25,6 @@ export default function DraftStep({
   const [writing, setWriting] = useState(false);
   const [checking, setChecking] = useState<SectionKey | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [practice, setPractice] = useState(false);
   const [section, setSection] = useState<SectionKey>("context");
   const [active, setActive] = useState<Active>(null); // which sentence has a fix open
   const [peek, setPeek] = useState<{ sentenceId: string; ref: SourceRef } | null>(null);
@@ -41,7 +40,6 @@ export default function DraftStep({
       setError(null);
       try {
         const data = await post("/api/draft", { project: projectInfo(project), sources: toPayload(a, m) });
-        setPractice(Boolean(data.practice));
         const now = Date.now();
         setDraft(
           await saveDraft({
@@ -203,12 +201,6 @@ export default function DraftStep({
         </button>
       </div>
 
-      {practice && (
-        <p className="mt-6 rounded-2xl bg-accent-soft px-4 py-3 text-sm">
-          <strong>Practice mode:</strong> each answer becomes a sentence as it is. Add your Claude API key to{" "}
-          <code>.env.local</code> for a real draft.
-        </p>
-      )}
       {newerAnswers && (
         <p className="mt-6 rounded-2xl border border-line px-4 py-3 text-sm">
           You answered more interview questions after this draft was written. <strong>Rewrite draft</strong>{" "}
@@ -543,8 +535,7 @@ function SentenceBlock({
             {fix("evidence", "Add evidence")}
             {fix("rephrase", "Rephrase", !flag.rewrite, flag.rewrite ? undefined : "Nothing here can be kept as it is")}
             {fix("more", "Answer more")}
-            <span className="flex items-center gap-2 whitespace-nowrap">
-              <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+            <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
               <TextButton onClick={() => onTool(active === "edit" ? null : "edit")} disabled={busy}>
                 Edit
               </TextButton>

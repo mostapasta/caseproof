@@ -170,7 +170,7 @@ export async function addAnswer(
 
 export async function saveAnswer(
   id: string,
-  patch: Partial<Pick<Answer, "text" | "status" | "picked">>,
+  patch: Partial<Pick<Answer, "text" | "status" | "picked" | "raw">>,
 ): Promise<Answer | undefined> {
   const database = await db();
   const current = await database.get("answers", id);

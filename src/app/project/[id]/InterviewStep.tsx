@@ -26,7 +26,7 @@ export default function InterviewStep({
   const [picked, setPicked] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [practice, setPractice] = useState(false);
+  const [polishing, setPolishing] = useState<string | null>(null); // answer being written up
   const [extra, setExtra] = useState(false); // "ask one more" after the planned length
   const fetching = useRef(false);
 
@@ -66,7 +66,6 @@ export default function InterviewStep({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
-        setPractice(Boolean(data.practice));
         const added = await addAnswer({
           projectId: project.id,
           question: data.question,
@@ -97,22 +96,56 @@ export default function InterviewStep({
 
   async function respond(status: "answered" | "skipped") {
     if (!open || !answers) return;
-    // The full answer = the picked options, then the designer's own words.
+    // The quick answer = the picked options, then the designer's own words.
     const own = draft.trim();
-    const text = [picked.join(", "), own].filter(Boolean).join(". ");
+    const quick = [picked.join(", "), own].filter(Boolean).join(". ");
     const saved = await saveAnswer(open.id, {
       status,
       picked: status === "answered" ? picked : [],
-      text: status === "answered" ? text : "",
+      text: status === "answered" ? quick : "",
     });
     if (!saved) return;
     const list = answers.map((a) => (a.id === saved.id ? saved : a));
     setAnswers(list);
     setDraft("");
     setPicked([]);
+    if (status === "answered") polish(saved, picked, own);
     const count = list.filter((a) => a.status !== "open").length;
     if (count < (extra ? count : INTERVIEW_LENGTH)) askNext(list, materials);
     else setExtra(false);
+  }
+
+  // AI writes the answer up as 1–2 sentences, in the background. The designer can undo it.
+  async function polish(answer: Answer, pickedNow: string[], own: string) {
+    setPolishing(answer.id);
+    try {
+      const res = await fetch("/api/polish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          project: { name: project.name, role: project.role, timeframe: project.timeframe },
+          question: answer.question,
+          section: answer.section,
+          picked: pickedNow,
+          own,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.text || data.text === answer.text) return;
+      const saved = await saveAnswer(answer.id, { text: data.text, raw: answer.text });
+      if (saved) setAnswers((l) => (l ?? []).map((a) => (a.id === saved.id ? saved : a)));
+    } catch {
+      // Keeping the designer's own words is fine
+    } finally {
+      setPolishing((cur) => (cur === answer.id ? null : cur));
+    }
+  }
+
+  async function keepMine(id: string) {
+    const a = answers?.find((x) => x.id === id);
+    if (!a?.raw) return;
+    const saved = await saveAnswer(id, { text: a.raw, raw: undefined });
+    if (saved) setAnswers((l) => (l ?? []).map((x) => (x.id === id ? saved : x)));
   }
 
   function askOneMore() {
@@ -122,7 +155,7 @@ export default function InterviewStep({
   }
 
   async function edit(id: string, text: string) {
-    const saved = await saveAnswer(id, { text, status: text.trim() ? "answered" : "skipped" });
+    const saved = await saveAnswer(id, { text, raw: undefined, status: text.trim() ? "answered" : "skipped" });
     if (saved) setAnswers((list) => (list ?? []).map((a) => (a.id === id ? saved : a)));
   }
 
@@ -134,6 +167,7 @@ export default function InterviewStep({
   if (answers === null) return null;
 
   const number = done.length + 1;
+  const lastAnswered = [...done].reverse().find((a) => a.status === "answered") ?? null;
   const canSend = picked.length > 0 || draft.trim().length > 0;
   const options = open?.options ?? [];
 
@@ -145,24 +179,65 @@ export default function InterviewStep({
 
   return (
     <section>
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight">Tell the story behind it</h1>
-        <p className="text-sm font-medium text-muted">
+      <h1 className="text-3xl font-semibold tracking-tight">Tell the story behind it</h1>
+      <p className="mt-2 max-w-2xl text-base leading-relaxed text-muted">
+        Answer in your own words. If you don’t know, skip it: CaseProof never fills in gaps for you.
+      </p>
+
+      {/* Progress: one segment per question */}
+      <div className="mt-6 flex max-w-md items-center gap-4">
+        <div
+          className="flex flex-1 gap-1"
+          role="progressbar"
+          aria-label="Interview progress"
+          aria-valuemin={0}
+          aria-valuemax={Math.max(target, number)}
+          aria-valuenow={done.length}
+        >
+          {Array.from({ length: Math.max(target, finished ? done.length : number) }, (_, i) => (
+            <span
+              key={i}
+              className={`h-1.5 flex-1 rounded-full transition-colors ${
+                i < done.length
+                  ? done[i]?.status === "skipped"
+                    ? "bg-foreground/25"
+                    : "bg-foreground"
+                  : i === done.length && !finished
+                    ? "bg-accent"
+                    : "bg-line"
+              }`}
+            />
+          ))}
+        </div>
+        <p className="shrink-0 text-sm font-medium text-muted">
           {finished
-            ? `${done.length} questions answered`
+            ? `${done.length} answered`
             : `Question ${Math.min(number, INTERVIEW_MAX)} of ${Math.max(target, number)}`}
         </p>
       </div>
-      <p className="mt-2 max-w-2xl text-base leading-relaxed text-muted">
-        Answer in your own words. If you don’t know, skip it: CaseProof never fills
-        in gaps for you.
-      </p>
 
-      {practice && (
-        <p className="mt-6 rounded-xl bg-accent-soft px-4 py-3 text-sm">
-          <span className="font-semibold">Practice mode:</span> these are sample
-          questions. Add your Claude API key to <code>.env.local</code> for real AI questions.
-        </p>
+      {/* The last answer, written up by AI */}
+      {lastAnswered && (lastAnswered.raw || polishing === lastAnswered.id) && !finished && (
+        <div className="mt-8 max-w-3xl rounded-2xl bg-surface px-5 py-4" aria-live="polite">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+            {polishing === lastAnswered.id ? "Writing up your last answer…" : "Your last answer, written up"}
+          </p>
+          {lastAnswered.raw && (
+            <>
+              <p className="mt-2 text-base leading-relaxed">{lastAnswered.text}</p>
+              <p className="mt-2 text-sm text-muted">
+                Only your words, made clearer. Nothing added.{" "}
+                <button
+                  type="button"
+                  onClick={() => keepMine(lastAnswered.id)}
+                  className={`rounded font-medium text-foreground underline underline-offset-4 ${focusRing}`}
+                >
+                  Keep my words
+                </button>
+              </p>
+            </>
+          )}
+        </div>
       )}
 
       {/* Current question */}
@@ -372,9 +447,16 @@ function EarlierAnswer({
         </div>
       ) : (
         <div className="mt-1 flex items-start justify-between gap-4">
-          <p className={`text-base leading-relaxed ${answer.status === "skipped" ? "text-muted italic" : ""}`}>
-            {answer.status === "skipped" ? "Skipped" : answer.text}
-          </p>
+          <div>
+            <p className={`text-base leading-relaxed ${answer.status === "skipped" ? "text-muted italic" : ""}`}>
+              {answer.status === "skipped" ? "Skipped" : answer.text}
+            </p>
+            {answer.raw && (
+              <p className="mt-1 text-sm text-muted">
+                Written up by AI from: “{answer.raw}”
+              </p>
+            )}
+          </div>
           <button className={btnGhost} onClick={() => setEditing(true)}>
             Edit
           </button>

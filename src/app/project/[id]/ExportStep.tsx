@@ -1,32 +1,71 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, focusRing } from "@/components/ui";
-import { getDraft, listMaterials } from "@/lib/db";
-import { buildCaseStudy, download, slug, toHtml, toMarkdownZip, type CaseStudy } from "@/lib/export";
-import type { Project } from "@/lib/types";
+import { addAnswer, getDraft, listAnswers, listMaterials, saveAnswer, saveDraft } from "@/lib/db";
+import type { Draft, Flag, Sentence, SourcePayload, SourceRef } from "@/lib/draft";
+import type { ChatTurn, EditResult } from "@/lib/ai/editor";
+import {
+  buildCaseStudy,
+  download,
+  sectionOrder,
+  slug,
+  toHtml,
+  toMarkdownZip,
+  type CaseStudy,
+} from "@/lib/export";
+import { sectionLabel, type SectionKey } from "@/lib/sections";
+import { THEMES, theme as getTheme } from "@/lib/themes";
+import type { Answer, Material, Project } from "@/lib/types";
 
-// Screen D · Export: preview the finished case study, then download it.
+type Message = ChatTurn & { changed?: string[]; undo?: Draft; error?: boolean };
+
+const SUGGESTIONS = [
+  "What does my case study lack?",
+  "Make the opening stronger",
+  "Shorten every section",
+  "Make the tone more confident, without new claims",
+];
+
+// Screen D · Preview and export: reorder sections, pick a look, ask the AI for changes, download.
 export default function ExportStep({ project, onBack }: { project: Project; onBack: () => void }) {
-  const [study, setStudy] = useState<CaseStudy | null | undefined>(undefined);
-  const [openFlags, setOpenFlags] = useState(0);
-  const [done, setDone] = useState<"html" | "md" | null>(null);
-  const [height, setHeight] = useState(800);
+  const [draft, setDraft] = useState<Draft | null | undefined>(undefined);
+  const [answers, setAnswers] = useState<Answer[]>([]);
+  const [materials, setMaterials] = useState<Material[]>([]);
+  const [study, setStudy] = useState<CaseStudy | null>(null);
+  const [done, setDone] = useState(false);
 
   useEffect(() => {
-    Promise.all([getDraft(project.id), listMaterials(project.id)]).then(async ([draft, materials]) => {
-      if (!draft) return setStudy(null);
-      setOpenFlags(draft.flags.filter((f) => f.status === "open").length);
-      setStudy(await buildCaseStudy(project, draft, materials));
-    });
-  }, [project]);
+    Promise.all([getDraft(project.id), listAnswers(project.id), listMaterials(project.id)]).then(
+      ([d, a, m]) => {
+        setDraft(d ?? null);
+        setAnswers(a.filter((x) => x.status !== "open"));
+        setMaterials(m);
+      },
+    );
+  }, [project.id]);
 
-  const html = useMemo(() => (study ? toHtml(study) : ""), [study]);
+  // Rebuild the case study whenever the draft changes (order, theme, AI edits)
+  useEffect(() => {
+    if (!draft) return;
+    let live = true;
+    buildCaseStudy(project, draft, materials).then((cs) => live && setStudy(cs));
+    return () => {
+      live = false;
+    };
+  }, [project, draft, materials]);
+
+  const look = getTheme(draft?.theme);
+  const html = useMemo(() => (study ? toHtml(study, look) : ""), [study, look]);
   const name = slug(project.name) || "case-study";
 
-  if (study === undefined) return <Heading />;
+  async function update(patch: Partial<Draft>) {
+    if (!draft) return;
+    setDraft(await saveDraft({ ...draft, ...patch }));
+  }
 
-  if (study === null || study.sections.length === 0) {
+  if (draft === undefined) return <Heading />;
+  if (draft === null || (study && study.sections.length === 0)) {
     return (
       <section className="max-w-2xl">
         <Heading />
@@ -41,73 +80,78 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
     );
   }
 
-  const images = study.sections.reduce((n, s) => n + s.figures.length, 0);
+  const openFlags = draft.flags.filter((f) => f.status === "open").length;
 
   return (
     <section>
-      <Heading />
+      <div className="flex flex-wrap items-end justify-between gap-6">
+        <Heading />
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            className={btnGhost + " h-11 px-5 text-[15px]"}
+            disabled={!study}
+            onClick={async () => {
+              download(await toMarkdownZip(study!, look), `${name}-markdown.zip`);
+              setDone(true);
+            }}
+          >
+            Markdown (.zip)
+          </button>
+          <button
+            type="button"
+            className={btnPrimary}
+            disabled={!study}
+            onClick={() => {
+              download(new Blob([html], { type: "text/html" }), `${name}.html`);
+              setDone(true);
+            }}
+          >
+            Download web page
+          </button>
+        </div>
+      </div>
 
       {openFlags > 0 && (
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-accent-soft px-5 py-4">
-          <p className="text-base">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-accent-soft px-5 py-3.5">
+          <p className="text-[15px]">
             <strong>
               {openFlags} {openFlags === 1 ? "flag is" : "flags are"} still open.
             </strong>{" "}
-            {openFlags === 1 ? "That sentence is" : "Those sentences are"} exported as written, without
-            evidence behind them.
+            {openFlags === 1
+              ? "That sentence goes out without evidence behind it."
+              : "Those sentences go out without evidence behind them."}
           </p>
           <button type="button" className={btnGhost} onClick={onBack}>
             Fix them first
           </button>
         </div>
       )}
-
-      <div className="mt-8 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={btnPrimary}
-          onClick={() => {
-            download(new Blob([html], { type: "text/html" }), `${name}.html`);
-            setDone("html");
-          }}
-        >
-          Download web page
-        </button>
-        <button
-          type="button"
-          className={btnGhost + " h-11 px-5 text-[15px]"}
-          onClick={async () => {
-            download(await toMarkdownZip(study), `${name}-markdown.zip`);
-            setDone("md");
-          }}
-        >
-          Download Markdown (.zip)
-        </button>
-      </div>
-      <p className="mt-3 text-sm text-muted">
-        Web page: one .html file with {images === 1 ? "the image" : `all ${images} images`} inside. Markdown: a
-        .md file plus an images folder, for Notion, GitHub or Framer.
-      </p>
       {done && (
         <p role="status" className="mt-4 text-sm font-medium">
           ✓ Downloaded. Keep it as your backup: CaseProof only saves projects in this browser.
         </p>
       )}
 
-      <div className="mt-10">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted">Preview</p>
-        <div className="mt-3 overflow-hidden rounded-3xl border border-line">
-          <iframe
-            title="Case study preview"
-            srcDoc={html}
-            className={`block w-full ${focusRing}`}
-            style={{ height }}
-            onLoad={(e) => {
-              const doc = e.currentTarget.contentDocument;
-              if (doc) setHeight(doc.documentElement.scrollHeight + 4);
-            }}
-          />
+      <div className="mt-8 grid gap-6 xl:grid-cols-[230px_minmax(0,1fr)_340px]">
+        {/* Left: outline and look */}
+        <div className="space-y-6 xl:sticky xl:top-24 xl:self-start">
+          <Outline draft={draft} onReorder={(order) => update({ order })} />
+          <LookPicker value={look.key} onChange={(key) => update({ theme: key })} />
         </div>
+
+        {/* Middle: live preview */}
+        <Preview html={html} />
+
+        {/* Right: AI chat */}
+        <Chat
+          project={project}
+          draft={draft}
+          answers={answers}
+          materials={materials}
+          onDraft={setDraft}
+          onAnswers={setAnswers}
+        />
       </div>
     </section>
   );
@@ -116,11 +160,421 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
 function Heading() {
   return (
     <div className="max-w-2xl">
-      <h1 className="text-3xl font-semibold tracking-tight">Export your case study</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">Preview and export</h1>
       <p className="mt-2 text-base leading-relaxed text-muted">
-        This is how it will look. Empty sections are left out, and images appear next to the text they
-        prove.
+        Drag sections into your order, pick a look, and ask the AI for changes. It only uses what you’ve
+        told it.
       </p>
     </div>
   );
+}
+
+/* ---------- Outline: drag sections, or move them with the arrow buttons ---------- */
+function Outline({ draft, onReorder }: { draft: Draft; onReorder: (order: SectionKey[]) => void }) {
+  const [local, setOrder] = useState<SectionKey[] | null>(null); // order while you're moving things
+  const [dragging, setDragging] = useState<SectionKey | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const order = local ?? sectionOrder(draft);
+
+  const hasText = (k: SectionKey) => (draft.sections[k] ?? []).some((s) => !s.placeholder && s.text.trim());
+
+  function move(key: SectionKey, to: number) {
+    const next = order.filter((k) => k !== key);
+    next.splice(Math.max(0, Math.min(to, next.length)), 0, key);
+    setOrder(next);
+    return next;
+  }
+
+  return (
+    <div className="rounded-3xl border border-line p-4">
+      <p className="px-2 text-sm font-semibold">Sections</p>
+      <p className="mt-0.5 px-2 text-xs text-muted">Drag to reorder</p>
+      <ol className="mt-3 space-y-1" aria-label="Section order">
+        {order.map((key, i) => (
+          <li
+            key={key}
+            draggable
+            onDragStart={(e) => {
+              setDragging(key);
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", key);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (dragging && dragging !== key) move(dragging, i);
+            }}
+            onDrop={(e) => e.preventDefault()}
+            onDragEnd={() => {
+              setDragging(null);
+              onReorder(order);
+            }}
+            className={`group relative flex cursor-grab items-center gap-2 rounded-xl px-2 py-2 transition active:cursor-grabbing ${
+              dragging === key ? "bg-accent-soft shadow-sm" : "hover:bg-surface"
+            }`}
+          >
+            <span aria-hidden className="text-muted">
+              <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor">
+                {[3, 8, 13].map((y) => (
+                  <g key={y}>
+                    <circle cx="3" cy={y} r="1.4" />
+                    <circle cx="9" cy={y} r="1.4" />
+                  </g>
+                ))}
+              </svg>
+            </span>
+            <span className="w-5 text-xs font-semibold tabular-nums text-muted">{String(i + 1).padStart(2, "0")}</span>
+            <span className={`min-w-0 flex-1 truncate text-[15px] ${hasText(key) ? "" : "text-muted line-through"}`}>
+              {sectionLabel(key)}
+            </span>
+            {!hasText(key) && <span className="text-[11px] text-muted">empty</span>}
+            <span className="absolute inset-y-1 right-1 flex items-center rounded-lg bg-surface opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+              {[
+                ["↑", -1, "up"],
+                ["↓", 1, "down"],
+              ].map(([icon, d, word]) => (
+                <button
+                  key={word as string}
+                  type="button"
+                  disabled={(d === -1 && i === 0) || (d === 1 && i === order.length - 1)}
+                  aria-label={`Move ${sectionLabel(key)} ${word}`}
+                  onClick={() => {
+                    const next = move(key, i + (d as number));
+                    onReorder(next);
+                    setAnnounce(`${sectionLabel(key)} moved to position ${next.indexOf(key) + 1}`);
+                  }}
+                  className={`h-7 w-7 rounded-lg text-sm hover:bg-white disabled:opacity-30 ${focusRing}`}
+                >
+                  {icon}
+                </button>
+              ))}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="sr-only" aria-live="polite">
+        {announce}
+      </p>
+    </div>
+  );
+}
+
+/* ---------- Look: one consistent style for the whole case study ---------- */
+function LookPicker({ value, onChange }: { value: string; onChange: (key: string) => void }) {
+  return (
+    <fieldset className="rounded-3xl border border-line p-4">
+      <legend className="sr-only">Look</legend>
+      <p className="px-2 text-sm font-semibold" aria-hidden>
+        Look
+      </p>
+      <p className="mt-0.5 px-2 text-xs text-muted">Screenshots get matching frames</p>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {THEMES.map((t) => {
+          const on = t.key === value;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onChange(t.key)}
+              className={`rounded-2xl border p-2 text-left transition ${focusRing} ${
+                on ? "border-foreground ring-1 ring-foreground" : "border-line hover:border-foreground/40"
+              }`}
+            >
+              <span
+                aria-hidden
+                className="flex h-12 items-end gap-1 rounded-xl p-2"
+                style={{ background: `linear-gradient(135deg, ${t.stage[0]}, ${t.stage[1]})` }}
+              >
+                <span className="h-5 w-3 rounded-[4px]" style={{ background: t.frame }} />
+                <span className="h-3.5 flex-1 rounded-[4px]" style={{ background: t.bg, border: `1px solid ${t.line}` }} />
+              </span>
+              <span className="mt-1.5 block px-0.5 text-sm font-medium">{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/* ---------- Live preview (keeps its scroll position when the page updates) ---------- */
+function Preview({ html }: { html: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const scroll = useRef(0);
+
+  useEffect(() => {
+    const win = frame.current?.contentWindow;
+    if (win) scroll.current = win.scrollY;
+  }, [html]);
+
+  return (
+    <div className="flex min-w-0 flex-col overflow-hidden rounded-3xl border border-line bg-surface xl:sticky xl:top-24 xl:h-[calc(100vh-8rem)]">
+      <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-line bg-white px-4" aria-hidden>
+        <span className="h-2.5 w-2.5 rounded-full bg-line" />
+        <span className="h-2.5 w-2.5 rounded-full bg-line" />
+        <span className="h-2.5 w-2.5 rounded-full bg-line" />
+        <span className="ml-3 text-xs text-muted">Live preview</span>
+      </div>
+      <iframe
+        ref={frame}
+        title="Case study preview"
+        srcDoc={html}
+        className="block h-[80vh] w-full flex-1 bg-white xl:h-auto"
+        onLoad={(e) => e.currentTarget.contentWindow?.scrollTo(0, scroll.current)}
+      />
+    </div>
+  );
+}
+
+/* ---------- AI chat: ask for changes, it edits the case study ---------- */
+function Chat({
+  project,
+  draft,
+  answers,
+  materials,
+  onDraft,
+  onAnswers,
+}: {
+  project: Project;
+  draft: Draft;
+  answers: Answer[];
+  materials: Material[];
+  onDraft: (d: Draft) => void;
+  onAnswers: (a: Answer[]) => void;
+}) {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
+  }, [messages, busy]);
+
+  async function send(text: string) {
+    const message = text.trim();
+    if (!message || busy) return;
+    setInput("");
+    const history: ChatTurn[] = messages.map(({ role, text }) => ({ role, text }));
+    setMessages((m) => [...m, { role: "user", text: message }]);
+    setBusy(true);
+    const before = draft;
+    try {
+      const data: EditResult = await post("/api/edit", {
+        project: { name: project.name, role: project.role, timeframe: project.timeframe },
+        order: sectionOrder(draft),
+        sections: draft.sections,
+        flags: draft.flags,
+        sources: toPayload(answers, materials),
+        history,
+        message,
+      });
+
+      // Facts the designer stated in the chat become evidence
+      let allAnswers = answers;
+      const factRef = new Map<string, SourceRef>();
+      for (const f of data.facts) {
+        const a = await addAnswer({
+          projectId: project.id,
+          question: "Told in the AI chat",
+          section: f.section,
+          materialId: null,
+          options: [],
+          fromDraft: true,
+        });
+        const saved = (await saveAnswer(a.id, { text: f.text, status: "answered" })) ?? a;
+        allAnswers = [...allAnswers, saved];
+        factRef.set(`fact:${f.alias}`, `answer:${saved.id}`);
+      }
+      if (data.facts.length) onAnswers(allAnswers);
+
+      // Apply the edits section by section
+      const sections = { ...draft.sections };
+      const changed = new Set<SectionKey>();
+      for (const e of data.edits) {
+        const refs = e.sources
+          .map((r) => (r.startsWith("fact:") ? factRef.get(r) : (r as SourceRef)))
+          .filter((r): r is SourceRef => Boolean(r));
+        let list = (sections[e.section] ?? []).filter((s) => !s.placeholder);
+        if (e.action === "remove") list = list.filter((s) => s.id !== e.sentenceId);
+        else if (e.action === "replace")
+          list = list.map((s) => (s.id === e.sentenceId ? { ...s, text: e.text, sources: refs } : s));
+        else list = [...list, { id: crypto.randomUUID(), text: e.text, sources: refs }];
+        sections[e.section] = list;
+        changed.add(e.section);
+      }
+
+      let next = draft;
+      if (changed.size) {
+        for (const k of changed) if (sections[k].length === 0) sections[k] = [placeholder(k)];
+        const partial = Object.fromEntries([...changed].map((k) => [k, sections[k]]));
+        const check = await post("/api/check", { sections: partial, sources: toPayload(allAnswers, materials) });
+        next = await saveDraft({ ...draft, sections, flags: mergeFlags(draft.flags, [...changed], check.flags) });
+        onDraft(next);
+      }
+      setMessages((m) => [
+        ...m,
+        {
+          role: "assistant",
+          text: data.reply,
+          changed: [...changed].map(sectionLabel),
+          undo: changed.size ? before : undefined,
+        },
+      ]);
+    } catch (e) {
+      setMessages((m) => [
+        ...m,
+        { role: "assistant", text: e instanceof Error ? e.message : "Something went wrong.", error: true },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function undo(index: number) {
+    const snapshot = messages[index].undo;
+    if (!snapshot) return;
+    onDraft(await saveDraft({ ...snapshot, order: draft.order, theme: draft.theme }));
+    setMessages((m) => m.map((x, i) => (i === index ? { ...x, undo: undefined, changed: [], text: x.text + " (undone)" } : x)));
+  }
+
+  return (
+    <aside
+      aria-label="AI chat"
+      className="flex flex-col rounded-3xl border border-line xl:sticky xl:top-24 xl:h-[calc(100vh-8rem)] xl:self-start"
+    >
+      <div className="border-b border-line px-5 py-4">
+        <p className="text-base font-semibold">Ask the AI</p>
+        <p className="mt-0.5 text-sm text-muted">It rewrites from your own material, never invents.</p>
+      </div>
+
+      <div ref={list} className="min-h-64 flex-1 space-y-3 overflow-y-auto px-5 py-4" aria-live="polite">
+        {messages.length === 0 && (
+          <div>
+            <p className="text-sm text-muted">Try one of these, or type your own:</p>
+            <div className="mt-3 flex flex-col items-start gap-2">
+              {SUGGESTIONS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => send(s)}
+                  className={`rounded-2xl border border-line px-3.5 py-2 text-left text-sm transition hover:border-foreground ${focusRing}`}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {messages.map((m, i) =>
+          m.role === "user" ? (
+            <p key={i} className="ml-8 rounded-2xl rounded-br-md bg-foreground px-4 py-2.5 text-[15px] leading-relaxed text-white">
+              {m.text}
+            </p>
+          ) : (
+            <div key={i} className={`mr-4 rounded-2xl rounded-bl-md px-4 py-2.5 ${m.error ? "bg-accent-soft" : "bg-surface"}`}>
+              <p className="text-[15px] leading-relaxed">{m.text}</p>
+              {m.changed && m.changed.length > 0 && (
+                <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                  <span>Changed: {m.changed.join(", ")} · re-checked</span>
+                  {m.undo && (
+                    <button
+                      type="button"
+                      onClick={() => undo(i)}
+                      className={`rounded font-medium text-foreground underline underline-offset-4 ${focusRing}`}
+                    >
+                      Undo
+                    </button>
+                  )}
+                </p>
+              )}
+            </div>
+          ),
+        )}
+        {busy && <p className="mr-4 w-fit rounded-2xl bg-surface px-4 py-2.5 text-[15px] text-muted">Working on it…</p>}
+      </div>
+
+      <form
+        className="border-t border-line p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send(input);
+        }}
+      >
+        <label htmlFor="chat-input" className="sr-only">
+          Message the AI
+        </label>
+        <div className="flex items-end gap-2 rounded-2xl border border-line p-1.5 focus-within:border-foreground">
+          <textarea
+            id="chat-input"
+            rows={2}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send(input);
+              }
+            }}
+            placeholder="e.g. Add that we tested with 6 classmates"
+            className="max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2.5 py-2 text-[15px] leading-snug outline-none placeholder:text-muted/70"
+          />
+          <button
+            type="submit"
+            disabled={!input.trim() || busy}
+            aria-label="Send"
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-foreground text-white transition hover:bg-black disabled:bg-line disabled:text-muted ${focusRing}`}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          </button>
+        </div>
+      </form>
+    </aside>
+  );
+}
+
+/* ---------- Helpers ---------- */
+async function post(url: string, body: unknown) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
+  return data;
+}
+
+/** Fresh flags for the changed sections; flags that didn't come back count as fixed. */
+function mergeFlags(old: Flag[], changed: SectionKey[], fresh: Flag[]): Flag[] {
+  const same = (a: Flag, b: Flag) => a.sentenceId === b.sentenceId && a.kind === b.kind;
+  const fixed = old
+    .filter((f) => changed.includes(f.section) && !fresh.some((n) => same(n, f)))
+    .map((f) => ({ ...f, status: "fixed" as const }));
+  return [...old.filter((f) => !changed.includes(f.section)), ...fixed, ...fresh];
+}
+
+function placeholder(key: SectionKey): Sentence {
+  return {
+    id: crypto.randomUUID(),
+    text: `[Add something about ${sectionLabel(key).toLowerCase()}]`,
+    sources: [],
+    placeholder: true,
+  };
+}
+
+function toPayload(answers: Answer[], materials: Material[]): SourcePayload {
+  return {
+    answers: answers.map((a) => ({
+      id: a.id,
+      question: a.question,
+      section: a.section,
+      text: a.text,
+      skipped: a.status === "skipped",
+      materialId: a.materialId,
+    })),
+    materials: materials.map(({ id, type, name, caption, text }) => ({ id, type, name, caption, text })),
+  };
 }

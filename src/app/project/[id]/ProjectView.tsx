@@ -31,7 +31,7 @@ export default function ProjectView() {
       <>
         <AppHeader />
         <main className="mx-auto max-w-xl flex-1 px-6 py-24 text-center">
-          <h1 className="text-2xl font-semibold">Project not found</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">Project not found</h1>
           <p className="mt-3 text-muted">
             It may have been deleted, or it was saved in another browser.
           </p>
@@ -58,18 +58,25 @@ export default function ProjectView() {
 
   return (
     <>
-      <AppHeader>
+      <AppHeader wide={view === "export"}>
         <p className="truncate text-sm text-muted">{project.name}</p>
       </AppHeader>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
-        {/* Step tracker: steps already reached can be revisited */}
-        <ol className="flex flex-wrap items-center gap-x-2 gap-y-3" aria-label="Progress">
+      <main className={`mx-auto w-full flex-1 px-6 py-10 ${view === "export" ? "max-w-[1400px]" : "max-w-5xl"}`}>
+        {/* Step tracker: done steps get a tick, steps already reached can be revisited */}
+        <ol className="flex flex-wrap items-center gap-y-3" aria-label="Progress">
           {STEPS.map((s, i) => {
             const isShown = i === shown;
             const canOpen = i <= reached;
+            const isDone = i < reached;
             return (
-              <li key={s.key}>
+              <li key={s.key} className="flex items-center">
+                {i > 0 && (
+                  <span
+                    aria-hidden
+                    className={`mx-2 h-px w-6 sm:w-10 ${i <= reached ? "bg-foreground/40" : "bg-line"}`}
+                  />
+                )}
                 <button
                   type="button"
                   disabled={!canOpen}
@@ -84,15 +91,18 @@ export default function ProjectView() {
                     className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
                       isShown
                         ? "bg-foreground text-white"
-                        : canOpen
-                          ? "bg-line text-foreground"
-                          : "bg-surface text-muted"
+                        : isDone
+                          ? "border border-foreground text-foreground"
+                          : canOpen
+                            ? "bg-line text-foreground"
+                            : "border border-line text-muted"
                     }`}
                   >
-                    {i + 1}
+                    {isDone && !isShown ? "✓" : i + 1}
                   </span>
                   <span className={isShown ? "font-semibold" : canOpen ? "" : "text-muted"}>
                     {s.label}
+                    {isDone && <span className="sr-only"> (done)</span>}
                   </span>
                 </button>
               </li>

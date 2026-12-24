@@ -46,6 +46,7 @@ export type Answer = {
   text: string; // the full answer: picked options + their own words
   status: "open" | "answered" | "skipped";
   fromDraft?: boolean; // asked with "Answer more" on the draft screen
+  raw?: string; // the designer's own quick answer, when AI wrote it up into sentences
   createdAt: number;
 };
 
