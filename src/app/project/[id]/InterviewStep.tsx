@@ -4,7 +4,7 @@ import Title from "@/components/Title";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "@/components/ui";
 import { addAnswer, listAnswers, listMaterials, saveAnswer } from "@/lib/db";
-import { beatOf, phaseLabel, sectionLabel, structureOf } from "@/lib/sections";
+import { beatOf, phaseLabel, sectionLabel, structureOf, type Phase } from "@/lib/sections";
 import {
   interviewLength,
   type Answer,
@@ -49,6 +49,7 @@ export default function InterviewStep({
           body: JSON.stringify({
             project: { name: project.name, role: project.role, timeframe: project.timeframe },
             structure: project.structure,
+            phases: project.phases,
             materials: mats.map(({ id, type, name, caption, text }) => ({
               id,
               type,
@@ -290,7 +291,7 @@ export default function InterviewStep({
               <>
                 <p className="text-xs font-semibold uppercase tracking-wider text-muted">
                   <span className="text-brand">{beatOf(open.section)}</span> · {sectionLabel(open.section)}
-                  {open.phase && <> · {phaseLabel(open.phase)}</>}
+                  {open.phase && <> · {phaseLabel(open.phase, project.phases)}</>}
                 </p>
                 <h2 className="mt-2 text-2xl font-semibold leading-snug tracking-tight">
                   {open.question}
@@ -393,7 +394,7 @@ export default function InterviewStep({
           <h2 className="text-lg font-semibold">Your answers</h2>
           <ol className="card mt-4 divide-y divide-line px-6">
             {done.map((a, i) => (
-              <EarlierAnswer key={a.id} index={i + 1} answer={a} onSave={edit} />
+              <EarlierAnswer key={a.id} index={i + 1} answer={a} phases={project.phases} onSave={edit} />
             ))}
           </ol>
         </div>
@@ -430,10 +431,12 @@ function AboutCard({ item }: { item: Material }) {
 function EarlierAnswer({
   index,
   answer,
+  phases,
   onSave,
 }: {
   index: number;
   answer: Answer;
+  phases?: Phase[];
   onSave: (id: string, text: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -443,7 +446,7 @@ function EarlierAnswer({
     <li className="py-5">
       <p className="text-sm text-muted">
         {index}. {sectionLabel(answer.section)}
-        {answer.phase && <> › {phaseLabel(answer.phase)}</>}
+        {answer.phase && <> › {phaseLabel(answer.phase, phases)}</>}
       </p>
       <p className="mt-1 text-base font-semibold">{answer.question}</p>
       {editing ? (

@@ -7,7 +7,7 @@ import { useState } from "react";
 import AppHeader from "@/components/AppHeader";
 import { btnGhost, btnPrimary } from "@/components/ui";
 import { createProject } from "@/lib/db";
-import { sectionLabel, STRUCTURES, type StructureKey } from "@/lib/sections";
+import { METHODS, questionPlan, sectionLabel, STRUCTURES, type MethodKey, type Phase, type StructureKey } from "@/lib/sections";
 
 const fields = [
   {
@@ -37,13 +37,22 @@ export default function NewProject() {
   const [values, setValues] = useState<Values>({ name: "", role: "", timeframe: "" });
   const [saving, setSaving] = useState(false);
   const [structure, setStructure] = useState<StructureKey>("classic");
-  const complete = fields.every((f) => values[f.key].trim().length > 0);
+  const [method, setMethod] = useState<MethodKey>("four");
+  const [custom, setCustom] = useState<string[]>(["", "", ""]);
+  const customPhases: Phase[] = custom
+    .map((label) => label.trim())
+    .filter(Boolean)
+    .map((label, i) => ({ key: `p${i + 1}`, label, hint: "" }));
+  const phases: Phase[] =
+    method === "custom" ? customPhases : METHODS.find((m) => m.key === method)!.phases;
+  const processReady = structure !== "process" || phases.length >= 2;
+  const complete = fields.every((f) => values[f.key].trim().length > 0) && processReady;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!complete || saving) return;
     setSaving(true);
-    const project = await createProject({ ...values, structure });
+    const project = await createProject({ ...values, structure, method, phases });
     router.push(`/project/${project.id}`);
   }
 
@@ -121,7 +130,7 @@ export default function NewProject() {
                       <span className="flex flex-wrap items-baseline justify-between gap-x-3">
                         <span className="text-[16px] font-semibold">{st.label}</span>
                         <span className="text-xs text-muted">
-                          {st.sections.length} sections · ~{st.length} questions
+                          {st.sections.length} sections · ~{st.key === "process" ? questionPlan(st.key, phases).length : st.length} questions
                         </span>
                       </span>
                       <span className="mt-0.5 block text-sm text-muted">
@@ -141,16 +150,118 @@ export default function NewProject() {
             </div>
           </fieldset>
 
+          {/* Which design process: decides the phases inside the Design process section */}
+          {structure === "process" && (
+            <ProcessPicker method={method} setMethod={setMethod} custom={custom} setCustom={setCustom} />
+          )}
+
           <div className="flex items-center gap-4 pt-4">
             <button type="submit" className={btnPrimary} disabled={!complete || saving}>
               {saving ? "Starting…" : "Start the story"}
             </button>
             {!complete && (
-              <p className="text-sm text-muted">Fill in all three to continue</p>
+              <p className="text-sm text-muted">
+                {processReady ? "Fill in all three to continue" : "Name at least two phases to continue"}
+              </p>
             )}
           </div>
         </form>
       </main>
     </>
+  );
+}
+
+/* "Which design process did you follow?" Each one is a ready-made set of phases. */
+function ProcessPicker({
+  method,
+  setMethod,
+  custom,
+  setCustom,
+}: {
+  method: MethodKey;
+  setMethod: (m: MethodKey) => void;
+  custom: string[];
+  setCustom: (c: string[]) => void;
+}) {
+  const field =
+    "h-11 w-full rounded-xl border border-line bg-white px-4 text-base outline-none transition placeholder:text-muted/60 focus:border-foreground focus:ring-2 focus:ring-foreground/10";
+  return (
+    <fieldset>
+      <legend className="block text-[15px] font-semibold">Which design process did you follow?</legend>
+      <p className="mt-1 text-sm text-muted">
+        Its phases become your Design process. Skip any you didn’t do; they won’t show.
+      </p>
+      <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+        {METHODS.map((m) => {
+          const on = m.key === method;
+          return (
+            <label
+              key={m.key}
+              className={`flex cursor-pointer flex-col rounded-2xl border bg-white p-4 transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand ${
+                on ? "border-foreground ring-1 ring-foreground" : "border-line hover:border-foreground/30"
+              }`}
+            >
+              <input
+                type="radio"
+                name="method"
+                value={m.key}
+                checked={on}
+                onChange={() => setMethod(m.key)}
+                className="sr-only"
+              />
+              <span className="text-[15px] font-semibold">{m.label}</span>
+              <span className="mt-0.5 text-sm text-muted">{m.hint}</span>
+              {m.phases.length > 0 && (
+                <span className="mt-3 flex flex-wrap items-center gap-1 text-xs text-foreground/80">
+                  {m.phases.map((p, i) => (
+                    <span key={p.key} className="flex items-center gap-1">
+                      {i > 0 && <span aria-hidden className="text-quiet">→</span>}
+                      <span className="rounded-full bg-surface px-2 py-0.5">{p.label}</span>
+                    </span>
+                  ))}
+                </span>
+              )}
+            </label>
+          );
+        })}
+      </div>
+
+      {method === "custom" && (
+        <div className="mt-4 space-y-2.5 rounded-2xl border border-line bg-white p-4">
+          <p className="text-sm text-muted">Your phases, in order (2 to 6)</p>
+          {custom.map((value, i) => (
+            <div key={i} className="flex items-center gap-2.5">
+              <span className="w-6 shrink-0 text-sm text-muted">{String(i + 1).padStart(2, "0")}</span>
+              <input
+                aria-label={`Phase ${i + 1}`}
+                value={value}
+                placeholder={["Discover", "Explore", "Build", "Launch", "Learn", "Grow"][i]}
+                onChange={(e) => setCustom(custom.map((c, j) => (j === i ? e.target.value : c)))}
+                className={field}
+              />
+              {custom.length > 2 && (
+                <button
+                  type="button"
+                  aria-label={`Remove phase ${i + 1}`}
+                  onClick={() => setCustom(custom.filter((_, j) => j !== i))}
+                  className="h-9 w-9 shrink-0 rounded-full text-muted transition hover:bg-surface hover:text-foreground"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+          {custom.length < 6 && (
+            <button
+              type="button"
+              onClick={() => setCustom([...custom, ""])}
+              className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
+            >
+              + Add a phase
+            </button>
+          )}
+        </div>
+      )}
+    </fieldset>
   );
 }

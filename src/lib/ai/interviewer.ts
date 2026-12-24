@@ -2,13 +2,14 @@
 // Reads the project and the designer's material, and asks the next single question.
 // Runs on the server only, so the API key never reaches the browser.
 import Anthropic from "@anthropic-ai/sdk";
-import { beatOf, guideOf, PHASE_KEYS, phaseLabel, SECTION_DEFS, sectionLabel, structureOf, type SectionKey } from "@/lib/sections";
+import { beatOf, guideFor, phaseLabel, phasesFor, questionPlan, SECTION_DEFS, sectionLabel, structureOf, type Phase, type SectionKey } from "@/lib/sections";
 
 export const INTERVIEW_MODEL = "claude-haiku-5-5";
 
 export type InterviewInput = {
   project: { name: string; role: string; timeframe: string };
   structure?: string; // the story structure the designer chose
+  phases?: Phase[]; // Design process: the phases of the process they followed
   materials: { id: string; type: "image" | "text"; name: string; caption: string; text?: string }[];
   answers: { question: string; section: SectionKey; phase?: string; answer: string; skipped: boolean }[];
   // "Answer more" from the draft: ask about this one gap
@@ -18,17 +19,17 @@ export type InterviewInput = {
 export type NextQuestion = {
   question: string;
   section: SectionKey;
-  phase: string | null; // Design process only: which of its four phases
+  phase: string | null; // Design process only: which of its phases
   materialId: string | null;
   options: string[];
 };
 
-const systemFor = (structure?: string) => {
+const systemFor = (structure?: string, phases?: Phase[]) => {
   const keys = structureOf(structure).sections;
   return `You are the interviewer inside Vera, a UX storytelling app. You help designers tell the true story of how they did their work, so it becomes an honest, engaging case study.
 
 Interview like a curious, warm journalist. The story follows an arc; these are its sections, in order:
-${keys.map((k) => `- ${k} (${sectionLabel(k)}) · ${beatOf(k)}: ${guideOf(k)}`).join("\n")}
+${keys.map((k) => `- ${k} (${sectionLabel(k)}) · ${beatOf(k)}: ${guideFor(k, phases)}`).join("\n")}
 
 How to ask:
 - Ask exactly one short, plain question (max 25 words). No jargon, no multi-part questions.
@@ -38,7 +39,7 @@ How to ask:
 - Stay true: ask what they actually did, saw, heard or decided. Never suggest results, numbers, quotes, feelings or decisions they haven't told you.
 - When a material item is relevant, ask about it specifically ("This screenshot – what was happening when you made it?") and return its id as materialId. Only use ids from the material list. Otherwise return null.
 - Never repeat a question. If an answer was skipped, don't ask the same thing again.
-- The "designprocess" section has four phases: research (Research & Discovery), define (Define & Ideate), design (Design & Prototyping), testing (Testing & Validation). Ask about one phase at a time, in that order, and return it as "phase". If the designer skips a phase, they didn't do it: move on. For every other section, phase is "none".
+- The "designprocess" section follows the designer's own process, with these phases: ${phasesFor(phases).map((p) => `${p.key} (${p.label})`).join(", ")}. Ask about one phase at a time, in that order, and return its key as "phase". If the designer skips a phase, they didn't do it: move on. For every other section, phase is "none".
 - Address the designer as "you", warmly and directly.
 
 Answer options:
@@ -48,13 +49,13 @@ Answer options:
 - The designer can pick several and add their own words, so the options only make answering faster.`;
 };
 
-const schemaFor = (structure?: string) => ({
+const schemaFor = (structure?: string, phases?: Phase[]) => ({
   type: "object",
   properties: {
     question: { type: "string" },
     section: { type: "string", enum: structureOf(structure).sections },
     materialId: { type: ["string", "null"] },
-    phase: { type: "string", enum: [...PHASE_KEYS, "none"] },
+    phase: { type: "string", enum: [...phasesFor(phases).map((p) => p.key), "none"] },
     options: { type: "array", items: { type: "string" } },
   },
   required: ["question", "section", "materialId", "phase", "options"],
@@ -73,7 +74,7 @@ function describe(input: InterviewInput) {
     ? input.answers
         .map(
           (a, i) =>
-            `${i + 1}. [${sectionLabel(a.section)}${a.phase ? ` › ${phaseLabel(a.phase)}` : ""}] Q: ${a.question}\n   A: ${a.skipped ? "(skipped – the designer doesn't know)" : a.answer}`,
+            `${i + 1}. [${sectionLabel(a.section)}${a.phase ? ` › ${phaseLabel(a.phase, input.phases)}` : ""}] Q: ${a.question}\n   A: ${a.skipped ? "(skipped – the designer doesn't know)" : a.answer}`,
         )
         .join("\n")
     : "None yet.";
@@ -106,9 +107,9 @@ export async function askNextQuestion(input: InterviewInput): Promise<NextQuesti
   const message = await client.messages.create({
     model: INTERVIEW_MODEL,
     max_tokens: 400,
-    system: systemFor(input.structure),
+    system: systemFor(input.structure, input.phases),
     messages: [{ role: "user", content: describe(input) }],
-    output_config: { format: { type: "json_schema", schema: schemaFor(input.structure) } },
+    output_config: { format: { type: "json_schema", schema: schemaFor(input.structure, input.phases) } },
   });
   const text = message.content.find((b) => b.type === "text")?.text ?? "{}";
   const parsed = JSON.parse(text) as NextQuestion;
@@ -128,10 +129,8 @@ export async function askNextQuestion(input: InterviewInput): Promise<NextQuesti
 }
 
 /* Practice mode: fixed questions from the chosen structure, so the flow can be tried without an API key. */
-function practiceList(structure?: string) {
-  return structureOf(structure).sections.flatMap((key) =>
-    SECTION_DEFS[key].practice.map((p) => ({ ...p, section: key as SectionKey })),
-  );
+function practiceList(structure?: string, phases?: Phase[]) {
+  return questionPlan(structure, phases);
 }
 
 function practiceQuestion(input: InterviewInput): NextQuestion {
@@ -152,7 +151,7 @@ function practiceQuestion(input: InterviewInput): NextQuestion {
       ],
     };
   }
-  const list = practiceList(input.structure);
+  const list = practiceList(input.structure, input.phases);
   const next = list[Math.min(input.answers.length, list.length - 1)];
   const material = next.aboutMaterial
     ? input.materials[input.answers.length % Math.max(input.materials.length, 1)]

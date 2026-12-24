@@ -2,7 +2,7 @@
 // Runs in the browser. No libraries needed.
 import { visibleSections, type Draft, type Illustration } from "./draft";
 import { recolor, svgDataUrl } from "./art";
-import { kindOf, PHASES } from "./sections";
+import { kindOf, phasesFor } from "./sections";
 import { theme, type Theme } from "./themes";
 import type { Material, Project } from "./types";
 
@@ -107,7 +107,7 @@ export async function buildCaseStudy(project: Project, draft: Draft, materials: 
       figures.push(await figureOf(material));
     }
     const list = sentences.map((s) => s.text.trim());
-    const phases = PHASES.map((ph) => ({
+    const phases = phasesFor(project.phases).map((ph) => ({
       ...ph,
       sentences: sentences.filter((s) => s.phase === ph.key).map((s) => s.text.trim()),
     })).filter((ph) => ph.sentences.length > 0);
@@ -209,12 +209,16 @@ export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "edit
       .map((x, i) => `<li><span class="fn">${pad(i + 1)}</span><h3>${esc(x.title)}</h3><p>${esc(x.text)}</p></li>`)
       .join("")}</ol>`;
 
+  // Balanced rows on a 6-column grid: 3 → one row of 3, 4 → 2 × 2, 5 → 3 then 2, 6 → 3 × 2
+  const phaseSpan = (i: number, n: number) =>
+    n === 1 ? 6 : n === 2 || n === 4 ? 3 : n === 5 && i >= 3 ? 3 : 2;
+
   // Design process: its phases as a grid of cards, numbered, with what each phase covers
   const phaseGrid = (s: StudySection) =>
     `<div class="phases">${s.phases
       .map(
-        (ph, i) =>
-          `<div class="ph"><span class="fn">${pad(i + 1)}</span><h3>${esc(ph.label)}</h3><p class="ph-hint">${esc(ph.hint)}</p>${ph.sentences
+        (ph, i, all) =>
+          `<div class="ph" style="--span:${phaseSpan(i, all.length)}"><span class="fn">${pad(i + 1)}</span><h3>${esc(ph.label)}</h3>${ph.hint ? `<p class="ph-hint">${esc(ph.hint)}</p>` : ""}${ph.sentences
             .map((x) => `<p>${esc(x)}</p>`)
             .join("")}</div>`,
       )
@@ -401,10 +405,13 @@ export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "edit
   .minimal .illo { margin-top: 32px; }
 
   /* Design process phases: a 2×2 grid of cards */
-  .phases { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: clamp(12px, 1.6vw, 18px); margin-top: 8px; }
+  .phases { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(12px, 1.6vw, 18px); margin-top: 8px; }
+  .phases .ph { grid-column: span var(--span, 2); }
+  @media (max-width: 760px) { .phases .ph { grid-column: 1 / -1; } }
   .ph { padding: clamp(20px, 2.4vw, 28px); border-radius: clamp(18px, 2vw, 26px); background: linear-gradient(160deg, var(--s0), var(--s1)); }
   .ph h3 { font-family: var(--display); font-size: 22px; line-height: 1.15; letter-spacing: -0.01em; margin: 8px 0 4px; font-weight: ${layout === "editorial" ? 400 : 700}; }
   .ph .ph-hint { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .ph h3 + p:not(.ph-hint) { margin-top: 12px; }
   .ph p { font-size: 16.5px; line-height: 1.55; }
   .ph p + p { margin-top: 8px; }
   .panel-box .ph { background: color-mix(in srgb, var(--panel-fg) 8%, transparent); }

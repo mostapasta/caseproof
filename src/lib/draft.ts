@@ -1,5 +1,5 @@
 // The case study draft and its evidence flags. Shared by the browser and the server.
-import { SECTION_DEFS, sectionLabel, sectionsOf } from "./sections";
+import { SECTION_DEFS, sectionLabel, sectionsOf, type Phase } from "./sections";
 
 // A source is either an interview answer or a material item: "answer:<id>" or "material:<id>".
 export type SourceRef = `answer:${string}` | `material:${string}`;
@@ -67,7 +67,7 @@ export type SourcePayload = {
   materials: { id: string; type: "image" | "text"; name: string; caption: string; text?: string }[];
 };
 
-export type ProjectPayload = { name: string; role: string; timeframe: string; structure?: string };
+export type ProjectPayload = { name: string; role: string; timeframe: string; structure?: string; phases?: Phase[] };
 
 /* ---------- Sections of a draft: the six built-in ones plus any the designer added ---------- */
 export type SectionInfo = { key: string; label: string; custom: boolean };

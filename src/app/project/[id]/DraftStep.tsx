@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "@/components/ui";
 import { addAnswer, getDraft, listAnswers, listMaterials, saveAnswer, saveDraft } from "@/lib/db";
 import { labelFor, labelsOf, visibleSections, type Draft, type Flag, type Sentence, type SourcePayload, type SourceRef } from "@/lib/draft";
-import { isBuiltIn, kindOf, PHASES } from "@/lib/sections";
+import { isBuiltIn, kindOf, phasesFor } from "@/lib/sections";
 import type { Answer, Material, Project } from "@/lib/types";
 
 // Screen C · Draft editor with evidence check.
@@ -343,7 +343,7 @@ export default function DraftStep({
               <>
                 {sentences.filter((x) => !x.phase).map(renderSentence)}
                 {/* The Design process, phase by phase. A phase you didn't do simply stays empty. */}
-                {PHASES.map((ph, n) => {
+                {phasesFor(project.phases).map((ph, n) => {
                   const inPhase = sentences.filter((x) => x.phase === ph.key);
                   return (
                     <div key={ph.key} className="rounded-2xl border border-line p-4">
@@ -353,7 +353,7 @@ export default function DraftStep({
                         </span>
                         <div>
                           <h3 className="text-[16px]">{ph.label}</h3>
-                          <p className="text-xs text-muted">{ph.hint}</p>
+                          {ph.hint && <p className="text-xs text-muted">{ph.hint}</p>}
                         </div>
                       </div>
                       <div className="mt-3 space-y-2">
@@ -817,6 +817,7 @@ function AnswerMore({
     post("/api/interview", {
       project: projectInfo(project),
       structure: project.structure,
+      phases: project.phases,
       materials: materials.map(({ id, type, name, caption, text }) => ({ id, type, name, caption, text })),
       answers: answers.map((a) => ({
         question: a.question,
@@ -1020,7 +1021,7 @@ async function post(url: string, body: unknown) {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
-const projectInfo = (p: Project) => ({ name: p.name, role: p.role, timeframe: p.timeframe, structure: p.structure });
+const projectInfo = (p: Project) => ({ name: p.name, role: p.role, timeframe: p.timeframe, structure: p.structure, phases: p.phases });
 
 function placeholder(name: string): Sentence {
   return {

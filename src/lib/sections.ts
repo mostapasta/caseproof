@@ -5,7 +5,7 @@
 export type SectionKey = string;
 export type Kind = "intro" | "statement" | "steps" | "cards" | "highlight" | "list" | "phases";
 
-type Practice = { question: string; options: string[]; aboutMaterial?: boolean; phase?: PhaseKey };
+export type Practice = { question: string; options: string[]; aboutMaterial?: boolean; phase?: string };
 type Def = { label: string; kind: Kind; beat: Beat; guide: string; practice: Practice[] };
 
 // The story arc every structure follows, whatever its sections are called
@@ -163,36 +163,13 @@ export const SECTION_DEFS: Record<string, Def> = {
     ],
   },
 
-  /* Design process: one section, four phases inside it */
+  /* Design process: one section, with the phases of the process the designer followed */
   designprocess: {
     beat: "The journey",
     label: "Design process",
     kind: "phases",
-    guide:
-      "how the work was done, in up to four phases: Research & Discovery (interviews, surveys, competitor analysis, insights), Define & Ideate (personas, user journeys, problem statements, brainstorming), Design & Prototyping (wireframes, user flows, iterations, prototypes), Testing & Validation (usability testing, findings, improvements). Only the phases the designer actually did",
-    practice: [
-      {
-        phase: "research",
-        question: "What did you do to understand the people you designed for, and what surprised you?",
-        options: ["User interviews", "Survey", "Competitor analysis", "An assumption was wrong", "We skipped research"],
-      },
-      {
-        phase: "define",
-        question: "How did everything you learned turn into one clear problem to solve?",
-        options: ["Personas", "User journey map", "Problem statement", "Brainstorming", "Talked it through with the team"],
-      },
-      {
-        phase: "design",
-        question: "This one is from your material. What were you trying here, and where did it go next?",
-        options: ["User flow", "Wireframe", "A design iteration", "Prototype", "Final screen"],
-        aboutMaterial: true,
-      },
-      {
-        phase: "testing",
-        question: "When people tried your design, what happened, and what did you change?",
-        options: ["Usability testing", "Feedback from classmates or team", "Expert review", "Changed the design after", "We didn’t test yet"],
-      },
-    ],
+    guide: "how the work was done, phase by phase. Only the phases the designer actually did",
+    practice: [], // built from the chosen process's phases (see phaseQuestions)
   },
 
   /* Short */
@@ -231,16 +208,136 @@ export const SECTION_DEFS: Record<string, Def> = {
   },
 };
 
-/* The four phases inside the Design process section */
-export type PhaseKey = "research" | "define" | "design" | "testing";
-export const PHASES: { key: PhaseKey; label: string; hint: string }[] = [
-  { key: "research", label: "Research & Discovery", hint: "Interviews, surveys, competitor analysis, and insights" },
-  { key: "define", label: "Define & Ideate", hint: "Personas, user journeys, problem statements, and brainstorming" },
-  { key: "design", label: "Design & Prototyping", hint: "Wireframes, user flows, design iterations, and prototypes" },
-  { key: "testing", label: "Testing & Validation", hint: "Usability testing, findings, and design improvements" },
+/* ---------- Design processes: which phases the Design process section has ---------- */
+export type Phase = { key: string; label: string; hint: string };
+export type MethodKey = "four" | "thinking" | "diamond" | "lean" | "sprint" | "custom";
+
+export const METHODS: { key: MethodKey; label: string; hint: string; phases: Phase[] }[] = [
+  {
+    key: "four",
+    label: "Vera’s four phases",
+    hint: "A clear default if you’re not sure.",
+    phases: [
+      { key: "research", label: "Research & Discovery", hint: "Interviews, surveys, competitor analysis, and insights" },
+      { key: "define", label: "Define & Ideate", hint: "Personas, user journeys, problem statements, and brainstorming" },
+      { key: "design", label: "Design & Prototyping", hint: "Wireframes, user flows, design iterations, and prototypes" },
+      { key: "testing", label: "Testing & Validation", hint: "Usability testing, findings, and design improvements" },
+    ],
+  },
+  {
+    key: "thinking",
+    label: "Design Thinking",
+    hint: "The five stages from the Stanford d.school.",
+    phases: [
+      { key: "empathize", label: "Empathize", hint: "Interviews, observation, and empathy maps" },
+      { key: "define", label: "Define", hint: "Personas, problem statements, and point-of-view" },
+      { key: "ideate", label: "Ideate", hint: "Brainstorming, how-might-we questions, and sketches" },
+      { key: "prototype", label: "Prototype", hint: "Wireframes, mockups, and clickable prototypes" },
+      { key: "test", label: "Test", hint: "Usability tests, feedback, and iteration" },
+    ],
+  },
+  {
+    key: "diamond",
+    label: "Double Diamond",
+    hint: "Diverge and converge twice, from the UK Design Council.",
+    phases: [
+      { key: "discover", label: "Discover", hint: "Research, interviews, and insights" },
+      { key: "define", label: "Define", hint: "Synthesis, problem framing, and priorities" },
+      { key: "develop", label: "Develop", hint: "Ideas, concepts, and prototypes" },
+      { key: "deliver", label: "Deliver", hint: "Testing, refinement, and handover" },
+    ],
+  },
+  {
+    key: "lean",
+    label: "Lean UX",
+    hint: "Short loops of assumptions, experiments and learning.",
+    phases: [
+      { key: "think", label: "Think", hint: "Assumptions, hypotheses, and proto-personas" },
+      { key: "make", label: "Make", hint: "Minimum viable designs and prototypes" },
+      { key: "check", label: "Check", hint: "Experiments, user feedback, and learning" },
+    ],
+  },
+  {
+    key: "sprint",
+    label: "Design Sprint",
+    hint: "The five-day sprint from Google Ventures.",
+    phases: [
+      { key: "map", label: "Map", hint: "Long-term goal, user map, and target" },
+      { key: "sketch", label: "Sketch", hint: "Lightning demos and solution sketches" },
+      { key: "decide", label: "Decide", hint: "Critique, voting, and the storyboard" },
+      { key: "prototype", label: "Prototype", hint: "A realistic facade to test" },
+      { key: "test", label: "Test", hint: "Interviews with five users and patterns" },
+    ],
+  },
+  { key: "custom", label: "My own process", hint: "Name your own phases.", phases: [] },
 ];
-export const PHASE_KEYS = PHASES.map((p) => p.key);
-export const phaseLabel = (k?: string) => PHASES.find((p) => p.key === k)?.label ?? "";
+
+/** The default phases, for projects made before processes could be chosen */
+export const PHASES: Phase[] = METHODS[0].phases;
+export const phasesFor = (phases?: Phase[]) => (phases && phases.length ? phases : PHASES);
+export const phaseLabel = (k?: string, phases?: Phase[]) => phasesFor(phases).find((p) => p.key === k)?.label ?? "";
+
+/** What the Design process section is about, for the AI */
+export function processGuide(phases?: Phase[]) {
+  return `how the work was done, phase by phase: ${phasesFor(phases)
+    .map((p) => `${p.key} = ${p.label}${p.hint ? ` (${p.hint})` : ""}`)
+    .join("; ")}. Only the phases the designer actually did`;
+}
+
+// Story-toned questions for well-known phases; any other phase gets a general one
+const PHASE_QUESTIONS: Record<string, string> = {
+  research: "What did you do to understand the people you designed for, and what surprised you?",
+  empathize: "What did you do to understand the people you designed for, and what surprised you?",
+  discover: "What did you do to understand the people you designed for, and what surprised you?",
+  define: "How did everything you learned turn into one clear problem to solve?",
+  ideate: "How did you come up with ideas, and which ones did you take further?",
+  design: "This one is from your material. What were you trying here, and where did it go next?",
+  develop: "This one is from your material. What were you trying here, and where did it go next?",
+  prototype: "What did you prototype, and how did it change along the way?",
+  testing: "When people tried your design, what happened, and what did you change?",
+  test: "When people tried your design, what happened, and what did you change?",
+  deliver: "How did you finish the design, and what changed at the very end?",
+  think: "What assumptions did you start with, and how did you put them into words?",
+  make: "What did you make to test your ideas?",
+  check: "How did you check whether it worked, and what did you learn?",
+  map: "How did you map the problem and choose what to focus on?",
+  sketch: "What solutions did you sketch, and where did the ideas come from?",
+  decide: "How did you decide which idea to prototype?",
+};
+const MATERIAL_PHASES = ["design", "develop", "prototype", "make"];
+
+/** A section's guide for the AI; the Design process names the chosen phases */
+export const guideFor = (key: string, phases?: Phase[]) => (key === "designprocess" ? processGuide(phases) : guideOf(key));
+
+/** One interview question per phase of the chosen process */
+export function phaseQuestions(phases?: Phase[]): Practice[] {
+  const list = phasesFor(phases);
+  const withMaterial = list.find((p) => MATERIAL_PHASES.includes(p.key))?.key;
+  return list.map((p) => ({
+    phase: p.key,
+    question: PHASE_QUESTIONS[p.key] ?? `Tell me about the ${p.label} phase: what did you do, and what came out of it?`,
+    options: !p.hint.trim()
+      ? ["Something I did", "Something the team did", "Something I can show", "We skipped this"]
+      : [
+      ...p.hint
+        .replace(/, and /g, ", ")
+        .split(/,\s*/)
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .map((x) => x.charAt(0).toUpperCase() + x.slice(1))
+        .slice(0, 4),
+      "We skipped this",
+    ],
+    aboutMaterial: p.key === withMaterial,
+  }));
+}
+
+/** All interview questions for a structure, in order (the Design process expands into its phases) */
+export function questionPlan(structure?: string, phases?: Phase[]) {
+  return structureOf(structure).sections.flatMap((key) =>
+    (key === "designprocess" ? phaseQuestions(phases) : SECTION_DEFS[key].practice).map((p) => ({ ...p, section: key })),
+  );
+}
 
 export type StructureKey = "classic" | "process" | "short";
 
@@ -263,10 +360,10 @@ export const STRUCTURES: {
   {
     key: "process",
     label: "Design process",
-    hint: "Your process in four phases, from research to testing.",
+    hint: "Your process phase by phase, in the method you followed.",
     best: "Projects with research and testing",
     sections: ["overview", "problem", "designprocess", "decisions", "outcome", "reflection"],
-    length: 10,
+    length: 10, // 6 + one question per phase; see questionPlan
   },
   {
     key: "short",

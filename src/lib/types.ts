@@ -1,4 +1,4 @@
-import { structureOf, type StructureKey } from "./sections";
+import { questionPlan, type MethodKey, type Phase, type StructureKey } from "./sections";
 // The step a project is on, in the order of the user flow.
 export type Step = "upload" | "interview" | "draft" | "export";
 
@@ -15,6 +15,8 @@ export type Project = {
   role: string;
   timeframe: string;
   structure?: StructureKey; // the story structure chosen at the start; empty = classic
+  method?: MethodKey; // the design process followed (Design process structure)
+  phases?: Phase[]; // its phases, saved with the project (custom names included)
   step: Step;
   createdAt: number;
   updatedAt: number;
@@ -54,7 +56,7 @@ export type Answer = {
 };
 
 /** How many questions the interview plans for this project, and the most it asks. */
-export function interviewLength(project: Pick<Project, "structure">) {
-  const length = structureOf(project.structure).length;
+export function interviewLength(project: Pick<Project, "structure" | "phases">) {
+  const length = questionPlan(project.structure, project.phases).length;
   return { length, max: length + 2 };
 }

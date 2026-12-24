@@ -1,14 +1,14 @@
 // AI job 2 · Drafter
 // Turns the interview answers into the sections of the chosen story structure.
 // Every sentence must name the answers or material it comes from.
-import { guideOf, PHASE_KEYS, phaseLabel, sectionLabel, structureOf, type SectionKey } from "@/lib/sections";
+import { guideFor, phaseLabel, phasesFor, sectionLabel, structureOf, type Phase, type SectionKey } from "@/lib/sections";
 import type { ProjectPayload, Sentence, SourcePayload, SourceRef } from "@/lib/draft";
 import { askJson, isPractice, WRITING_MODEL } from "./client";
 
-const systemFor = (keys: string[]) => `You are the drafter inside Vera, a tool that helps UX designers write honest portfolio case studies.
+const systemFor = (keys: string[], phases?: Phase[]) => `You are the drafter inside Vera, a tool that helps UX designers write honest portfolio case studies.
 
 Write a case study draft in these sections, in this order:
-${keys.map((k) => `- ${k} (${sectionLabel(k)}): ${guideOf(k)}`).join("\n")}
+${keys.map((k) => `- ${k} (${sectionLabel(k)}): ${guideFor(k, phases)}`).join("\n")}
 
 The only facts you may use are in the designer's interview answers and material list. Each has a short id (A1, A2… for answers, M1, M2… for material).
 
@@ -18,9 +18,9 @@ Rules:
 - Skipped answers contain no information.
 - If a section has no information, write exactly one placeholder sentence in square brackets that tells the designer what to add, e.g. "[Describe how you tested your design]", with empty sources and placeholder true.
 - Write in the first person ("I"), plain and specific, 1–4 short sentences per section. Keep the designer's own wording where you can.
-- The "designprocess" section is written in phases: give each sentence its "phase" (research, define, design or testing), 1–3 sentences per phase, and only for phases the answers describe. Never a placeholder for a phase they didn't do. Every other sentence has phase "none".`;
+- The "designprocess" section is written in phases: give each sentence its "phase" (${phasesFor(phases).map((p) => p.key).join(", ")}), 1–3 sentences per phase, and only for phases the answers describe. Never a placeholder for a phase they didn't do. Every other sentence has phase "none".`;
 
-const schemaFor = (keys: string[]) => ({
+const schemaFor = (keys: string[], phases?: Phase[]) => ({
   type: "object",
   properties: {
     sections: {
@@ -37,7 +37,7 @@ const schemaFor = (keys: string[]) => ({
                 text: { type: "string" },
                 sources: { type: "array", items: { type: "string" } },
                 placeholder: { type: "boolean" },
-                phase: { type: "string", enum: [...PHASE_KEYS, "none"] },
+                phase: { type: "string", enum: [...phasesFor(phases).map((p) => p.key), "none"] },
               },
               required: ["text", "sources", "placeholder", "phase"],
               additionalProperties: false,
@@ -72,11 +72,11 @@ export async function writeDraft(
     ? practiceDraft(sources, KEYS)
     : await askJson<RawDraft>({
         model: WRITING_MODEL,
-        system: systemFor(KEYS),
+        system: systemFor(KEYS, project.phases),
         prompt:
           describe(project, sources) +
           (only ? `\n\nOnly write the "${only}" section. Return the other sections with no sentences.` : ""),
-        schema: schemaFor(KEYS),
+        schema: schemaFor(KEYS, project.phases),
         maxTokens: 3000,
       });
 
@@ -126,7 +126,7 @@ function describe(project: ProjectPayload, sources: SourcePayload) {
       const about = a.materialId
         ? ` (about M${sources.materials.findIndex((m) => m.id === a.materialId) + 1})`
         : "";
-      return `A${i + 1} [${a.section}${a.phase ? ` › ${a.phase} (${phaseLabel(a.phase)})` : ""}]${about} Q: ${a.question}\n    A: ${a.skipped ? "(skipped)" : a.text}`;
+      return `A${i + 1} [${a.section}${a.phase ? ` › ${a.phase} (${phaseLabel(a.phase, project.phases)})` : ""}]${about} Q: ${a.question}\n    A: ${a.skipped ? "(skipped)" : a.text}`;
     })
     .join("\n");
   const materials = sources.materials

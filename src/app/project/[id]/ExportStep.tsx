@@ -120,7 +120,7 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
       const res = await fetch("/api/visualize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: { name: project.name, role: project.role, timeframe: project.timeframe, structure: project.structure }, sections }),
+        body: JSON.stringify({ project: { name: project.name, role: project.role, timeframe: project.timeframe, structure: project.structure, phases: project.phases }, sections }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
