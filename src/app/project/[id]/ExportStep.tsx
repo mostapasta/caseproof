@@ -19,11 +19,11 @@ import {
 import type { ChatTurn, EditResult } from "@/lib/ai/editor";
 import type { SectionPlan } from "@/lib/ai/visualizer";
 import type { ArtKind } from "@/lib/art";
+import { kindOf } from "@/lib/sections";
 import VisualsPanel, { drawFor, GalleryPanel } from "./VisualsPanel";
 import {
   buildCaseStudy,
   download,
-  KIND,
   LAYOUTS,
   sectionOrder,
   slug,
@@ -113,14 +113,14 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
         .map((s) => ({
           key: s.key,
           label: s.label,
-          kind: KIND[s.key] ?? "intro",
+          kind: kindOf(s.key),
           sentences: (base.sections[s.key] ?? []).filter((x) => !x.placeholder).map((x) => x.text),
         }))
         .filter((s) => s.sentences.length);
       const res = await fetch("/api/visualize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: { name: project.name, role: project.role, timeframe: project.timeframe }, sections }),
+        body: JSON.stringify({ project: { name: project.name, role: project.role, timeframe: project.timeframe, structure: project.structure }, sections }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -145,7 +145,7 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
       setVisualizing(`Drawing illustrations… 0 of ${todo.length}`);
       await Promise.all(
         todo.map(async (p) => {
-          const kind = (KIND[p.key] ?? "intro") as ArtKind;
+          const kind = kindOf(p.key) as ArtKind;
           const illustration = await drawFor(p.scene, kind).catch(() => null);
           drawn += 1;
           setVisualizing(`Drawing illustrations… ${drawn} of ${todo.length}`);
@@ -355,7 +355,7 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
 function Heading() {
   return (
     <div className="max-w-2xl">
-      <Title quiet="make it yours">Preview and export</Title>
+      <Title quiet="make it yours">Share your story</Title>
       <p className="mt-4 text-base leading-relaxed text-muted">
         Drag sections into your order, pick a look, and ask the AI for changes. It only uses what you’ve
         told it.

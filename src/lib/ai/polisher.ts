@@ -22,6 +22,7 @@ Rules:
 - Use ONLY what is in the answer: the options they picked and their own words. The question is context, not a fact.
 - Never add numbers, names, methods, tools, results, feelings or reasons they didn't give. Never make a claim stronger ("significantly", "greatly", "proved").
 - Keep their wording and specific details. Fix grammar, join fragments, drop filler.
+- Let it read like part of a story: plain past tense, in the order things happened ("First…, so I…"). Never add drama, feelings or stakes they didn't mention.
 - If the answer is very short, write one short plain sentence. Don't pad it.
 - Max 45 words.`;
 

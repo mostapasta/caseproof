@@ -4,8 +4,8 @@ import "@fontsource-variable/sora";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Vera · Case studies, told true",
-  description: "Vera turns your screenshots and notes into an honest, beautiful UX case study. Every claim backed by your own work.",
+  title: "Vera · Your design story, told true",
+  description: "Vera is a UX storytelling app. It interviews you about how you really did your work and turns it into a case study that sounds like you, with every line backed by your own material.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -8,6 +8,7 @@ import { btnGhost, btnPrimary, btnSmallDark, focusRing } from "@/components/ui";
 import { deleteProject, listProjects } from "@/lib/db";
 import { timeAgo } from "@/lib/format";
 import { STEPS, type Project } from "@/lib/types";
+import { structureOf } from "@/lib/sections";
 
 export default function ProjectsHome() {
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -26,7 +27,7 @@ export default function ProjectsHome() {
       <AppHeader>
         {projects && projects.length > 0 && (
           <Link href="/new" className={btnPrimary}>
-            New project
+            New story
           </Link>
         )}
       </AppHeader>
@@ -36,7 +37,7 @@ export default function ProjectsHome() {
           <EmptyState />
         ) : (
           <>
-            <Title quiet="pick up where you left off">Your projects</Title>
+            <Title quiet="pick up where you left off">Your stories</Title>
             <p className="mt-4 text-base text-muted">
               Saved in this browser only. Export a case study to keep a copy.
             </p>
@@ -57,18 +58,19 @@ function EmptyState() {
     <section className="mx-auto max-w-3xl pt-4 text-center">
       <p className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3.5 py-1.5 text-[13px] text-muted shadow-soft">
         <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand" />
-        Honest case studies for UX designers
+        UX storytelling for designers
       </p>
       <h1 className="display mt-7 text-[56px] sm:text-[76px]">
-        Case studies,
+        Your design story,
         <span className="block text-quiet">told true.</span>
       </h1>
       <p className="mx-auto mt-7 max-w-xl text-lg leading-relaxed text-muted">
-        Drop in your screenshots and notes, answer a few questions, and Vera writes a beautiful case
-        study where every claim is backed by your own work.
+        Vera interviews you about how you really did the work: where you started, what was hard, what
+        you decided and how it ended. Then it shapes your story into a case study that sounds like you,
+        with every line backed by your own work.
       </p>
       <Link href="/new" className={`${btnPrimary} mt-9`}>
-        Start your first project
+        Tell your first story
         <span aria-hidden>→</span>
       </Link>
 
@@ -125,15 +127,15 @@ function EmptyState() {
         </figcaption>
       </figure>
       <p className="mx-auto mt-6 hidden max-w-md text-sm text-muted sm:block">
-        Every sentence links to your own material. Claims without proof are flagged, never invented. Then it
-        becomes a case study worth showing.
+        Every line links back to your own material. What you can’t show is flagged, never invented. Then
+        your story becomes a case study worth showing.
       </p>
 
       <ol className="mx-auto mt-20 grid max-w-3xl gap-4 text-left sm:grid-cols-3">
         {[
-          ["01", "Upload", "Screenshots and notes you already have.", "M12 16V4M6 10l6-6 6 6M4 20h16"],
-          ["02", "Answer", "One question at a time. Skip anything you don’t know.", "M4 5h16v11H9l-5 4z"],
-          ["03", "Show it", "Review the evidence, make it visual, export.", "M5 12l4 4 10-10"],
+          ["01", "Gather", "The screenshots and notes behind your work.", "M12 16V4M6 10l6-6 6 6M4 20h16"],
+          ["02", "Tell", "Vera asks, you tell the story, one question at a time.", "M4 5h16v11H9l-5 4z"],
+          ["03", "Shape & share", "Check every line, make it visual, share it.", "M5 12l4 4 10-10"],
         ].map(([n, title, text, icon]) => (
           <li key={n} className="card p-6">
             <div className="flex items-start justify-between">
@@ -196,7 +198,7 @@ function ProjectRow({ project, onDelete }: { project: Project; onDelete: () => v
         <div className="min-w-0">
           <p className="truncate text-lg font-semibold">{project.name}</p>
           <p className="mt-1 truncate text-[15px] text-muted">
-            {project.role} · {project.timeframe}
+            {project.role} · {project.timeframe} · {structureOf(project.structure).label}
           </p>
         </div>
         <div className="hidden shrink-0 sm:block">

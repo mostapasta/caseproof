@@ -1,13 +1,14 @@
 // AI job 2 · Drafter
-// Turns the interview answers into six case study sections.
+// Turns the interview answers into the sections of the chosen story structure.
 // Every sentence must name the answers or material it comes from.
-import { SECTIONS, SECTION_KEYS, type SectionKey } from "@/lib/sections";
+import { guideOf, sectionLabel, structureOf, type SectionKey } from "@/lib/sections";
 import type { ProjectPayload, Sentence, SourcePayload, SourceRef } from "@/lib/draft";
 import { askJson, isPractice, WRITING_MODEL } from "./client";
 
-const SYSTEM = `You are the drafter inside Vera, a tool that helps UX designers write honest portfolio case studies.
+const systemFor = (keys: string[]) => `You are the drafter inside Vera, a tool that helps UX designers write honest portfolio case studies.
 
-Write a case study draft in six sections: ${SECTIONS.map((s) => `${s.key} (${s.label})`).join(", ")}.
+Write a case study draft in these sections, in this order:
+${keys.map((k) => `- ${k} (${sectionLabel(k)}): ${guideOf(k)}`).join("\n")}
 
 The only facts you may use are in the designer's interview answers and material list. Each has a short id (A1, A2… for answers, M1, M2… for material).
 
@@ -18,7 +19,7 @@ Rules:
 - If a section has no information, write exactly one placeholder sentence in square brackets that tells the designer what to add, e.g. "[Describe how you tested your design]", with empty sources and placeholder true.
 - Write in the first person ("I"), plain and specific, 1–4 short sentences per section. Keep the designer's own wording where you can.`;
 
-const SCHEMA = {
+const schemaFor = (keys: string[]) => ({
   type: "object",
   properties: {
     sections: {
@@ -26,7 +27,7 @@ const SCHEMA = {
       items: {
         type: "object",
         properties: {
-          key: { type: "string", enum: SECTION_KEYS },
+          key: { type: "string", enum: keys },
           sentences: {
             type: "array",
             items: {
@@ -48,7 +49,7 @@ const SCHEMA = {
   },
   required: ["sections"],
   additionalProperties: false,
-};
+});
 
 type RawDraft = {
   sections: { key: SectionKey; sentences: { text: string; sources: string[]; placeholder: boolean }[] }[];
@@ -59,31 +60,32 @@ export async function writeDraft(
   sources: SourcePayload,
   only?: SectionKey, // write just this section (after "Answer more" on an empty section)
 ): Promise<Record<SectionKey, Sentence[]>> {
+  const KEYS = structureOf(project.structure).sections;
   // Short aliases keep the prompt small: A1 → answer:<id>, M1 → material:<id>
   const alias = new Map<string, SourceRef>();
   sources.answers.forEach((a, i) => alias.set(`A${i + 1}`, `answer:${a.id}`));
   sources.materials.forEach((m, i) => alias.set(`M${i + 1}`, `material:${m.id}`));
 
   const raw = isPractice()
-    ? practiceDraft(sources)
+    ? practiceDraft(sources, KEYS)
     : await askJson<RawDraft>({
         model: WRITING_MODEL,
-        system: SYSTEM,
+        system: systemFor(KEYS),
         prompt:
           describe(project, sources) +
           (only ? `\n\nOnly write the "${only}" section. Return the other sections with no sentences.` : ""),
-        schema: SCHEMA,
+        schema: schemaFor(KEYS),
         maxTokens: 3000,
       });
 
   // Map aliases back to real ids, drop unknown ones, and link the material an answer was about.
   const byAnswer = new Map(sources.answers.map((a) => [`answer:${a.id}`, a.materialId]));
-  const result = Object.fromEntries(SECTION_KEYS.map((k) => [k, [] as Sentence[]])) as Record<
+  const result = Object.fromEntries(KEYS.map((k) => [k, [] as Sentence[]])) as Record<
     SectionKey,
     Sentence[]
   >;
   for (const section of raw.sections) {
-    if (!SECTION_KEYS.includes(section.key)) continue;
+    if (!KEYS.includes(section.key)) continue;
     if (only && section.key !== only) continue;
     for (const s of section.sentences) {
       const refs = new Set<SourceRef>();
@@ -102,11 +104,11 @@ export async function writeDraft(
       });
     }
   }
-  for (const key of SECTION_KEYS) {
+  for (const key of KEYS) {
     if (result[key].length === 0) {
       result[key].push({
         id: crypto.randomUUID(),
-        text: `[Add something about ${SECTIONS.find((s) => s.key === key)!.label.toLowerCase()}]`,
+        text: `[Add something about ${sectionLabel(key).toLowerCase()}]`,
         sources: [],
         placeholder: true,
       });
@@ -134,9 +136,9 @@ function describe(project: ProjectPayload, sources: SourcePayload) {
 }
 
 /* Practice mode: each answer becomes a sentence in its own section, sourced to that answer. */
-function practiceDraft(sources: SourcePayload): RawDraft {
+function practiceDraft(sources: SourcePayload, KEYS: string[]): RawDraft {
   return {
-    sections: SECTION_KEYS.map((key) => {
+    sections: KEYS.map((key) => {
       const own = sources.answers
         .map((a, i) => ({ a, alias: `A${i + 1}` }))
         .filter(({ a }) => a.section === key && !a.skipped && a.text.trim());

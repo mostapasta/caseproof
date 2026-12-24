@@ -1,11 +1,12 @@
+import { structureOf, type StructureKey } from "./sections";
 // The step a project is on, in the order of the user flow.
 export type Step = "upload" | "interview" | "draft" | "export";
 
 export const STEPS: { key: Step; label: string }[] = [
-  { key: "upload", label: "Upload material" },
-  { key: "interview", label: "AI interview" },
-  { key: "draft", label: "Review draft" },
-  { key: "export", label: "Export" },
+  { key: "upload", label: "Gather" },
+  { key: "interview", label: "Tell" },
+  { key: "draft", label: "Shape" },
+  { key: "export", label: "Share" },
 ];
 
 export type Project = {
@@ -13,6 +14,7 @@ export type Project = {
   name: string;
   role: string;
   timeframe: string;
+  structure?: StructureKey; // the story structure chosen at the start; empty = classic
   step: Step;
   createdAt: number;
   updatedAt: number;
@@ -50,5 +52,8 @@ export type Answer = {
   createdAt: number;
 };
 
-export const INTERVIEW_LENGTH = 8;
-export const INTERVIEW_MAX = 10;
+/** How many questions the interview plans for this project, and the most it asks. */
+export function interviewLength(project: Pick<Project, "structure">) {
+  const length = structureOf(project.structure).length;
+  return { length, max: length + 2 };
+}

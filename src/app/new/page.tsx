@@ -7,6 +7,7 @@ import { useState } from "react";
 import AppHeader from "@/components/AppHeader";
 import { btnGhost, btnPrimary } from "@/components/ui";
 import { createProject } from "@/lib/db";
+import { sectionLabel, STRUCTURES, type StructureKey } from "@/lib/sections";
 
 const fields = [
   {
@@ -35,13 +36,14 @@ export default function NewProject() {
   const router = useRouter();
   const [values, setValues] = useState<Values>({ name: "", role: "", timeframe: "" });
   const [saving, setSaving] = useState(false);
+  const [structure, setStructure] = useState<StructureKey>("classic");
   const complete = fields.every((f) => values[f.key].trim().length > 0);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!complete || saving) return;
     setSaving(true);
-    const project = await createProject(values);
+    const project = await createProject({ ...values, structure });
     router.push(`/project/${project.id}`);
   }
 
@@ -54,11 +56,10 @@ export default function NewProject() {
       </AppHeader>
 
       <main className="mx-auto w-full max-w-xl flex-1 px-6 py-16">
-        <p className="text-sm font-medium text-muted">New project</p>
-        <Title className="mt-2" quiet="are we writing up?">Which project</Title>
+        <p className="text-sm font-medium text-muted">New story</p>
+        <Title className="mt-2" quiet="are you telling?">Which story</Title>
         <p className="mt-3 text-base leading-relaxed text-muted">
-          Three basics so the case study starts with the right context. You can
-          change them later.
+          The project behind it, and the shape you want the story to take.
         </p>
 
         <form onSubmit={submit} className="card mt-10 space-y-7 p-6 sm:p-8">
@@ -84,9 +85,65 @@ export default function NewProject() {
             </div>
           ))}
 
+          {/* Story structure */}
+          <fieldset>
+            <legend className="block text-[15px] font-semibold">Story structure</legend>
+            <p className="mt-1 text-sm text-muted">
+              The chapters of your story. Vera’s interview walks you through each one.
+            </p>
+            <div className="mt-3 space-y-2.5">
+              {STRUCTURES.map((st) => {
+                const on = st.key === structure;
+                return (
+                  <label
+                    key={st.key}
+                    className={`flex cursor-pointer gap-3.5 rounded-2xl border p-4 transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand ${
+                      on ? "border-foreground bg-white ring-1 ring-foreground" : "border-line bg-white hover:border-foreground/30"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="structure"
+                      value={st.key}
+                      checked={on}
+                      onChange={() => setStructure(st.key)}
+                      className="sr-only"
+                    />
+                    <span
+                      aria-hidden
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
+                        on ? "border-foreground" : "border-line"
+                      }`}
+                    >
+                      {on && <span className="h-2.5 w-2.5 rounded-full bg-foreground" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+                        <span className="text-[16px] font-semibold">{st.label}</span>
+                        <span className="text-xs text-muted">
+                          {st.sections.length} sections · ~{st.length} questions
+                        </span>
+                      </span>
+                      <span className="mt-0.5 block text-sm text-muted">
+                        {st.hint} Best for {st.best.toLowerCase()}.
+                      </span>
+                      <span className="mt-2.5 flex flex-wrap gap-1.5" aria-label={`Sections: ${st.sections.map(sectionLabel).join(", ")}`}>
+                        {st.sections.map((k, i) => (
+                          <span key={k} className="rounded-full bg-surface px-2.5 py-0.5 text-xs text-foreground/80">
+                            <span className="text-muted">{String(i + 1).padStart(2, "0")}</span> {sectionLabel(k)}
+                          </span>
+                        ))}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
           <div className="flex items-center gap-4 pt-4">
             <button type="submit" className={btnPrimary} disabled={!complete || saving}>
-              {saving ? "Creating…" : "Create project"}
+              {saving ? "Starting…" : "Start the story"}
             </button>
             {!complete && (
               <p className="text-sm text-muted">Fill in all three to continue</p>

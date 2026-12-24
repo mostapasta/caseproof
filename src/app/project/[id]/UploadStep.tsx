@@ -87,7 +87,7 @@ export default function UploadStep({
 
   return (
     <section>
-      <Title quiet="the proof behind your story">Add your material</Title>
+      <Title quiet="the scenes behind your story">Gather your material</Title>
       <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted">
         Everything you add becomes evidence the case study can point to. Add a short
         caption so the AI knows what each item shows.
@@ -195,7 +195,7 @@ export default function UploadStep({
 
       <div className="mt-12 flex items-center gap-4 border-t border-line pt-8">
         <button className={btnPrimary} disabled={items.length === 0} onClick={onContinue}>
-          Start interview →
+          Start telling →
         </button>
         {items.length === 0 && (
           <p className="text-sm text-muted">Add at least one item to continue</p>

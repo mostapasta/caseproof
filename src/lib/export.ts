@@ -2,6 +2,7 @@
 // Runs in the browser. No libraries needed.
 import { visibleSections, type Draft, type Illustration } from "./draft";
 import { recolor, svgDataUrl } from "./art";
+import { kindOf } from "./sections";
 import { theme, type Theme } from "./themes";
 import type { Material, Project } from "./types";
 
@@ -152,14 +153,8 @@ export function frameFor(width: number, height: number): Frame {
 
 // How each kind of section is laid out
 type Kind = "intro" | "statement" | "steps" | "cards" | "highlight" | "list";
-export const KIND: Record<string, Kind> = {
-  context: "intro",
-  problem: "statement",
-  process: "steps",
-  decisions: "cards",
-  outcome: "highlight",
-  reflection: "list",
-};
+/** How a section is laid out on the page: from the section registry (added sections are "intro"). */
+export const KIND = new Proxy({} as Record<string, Kind>, { get: (_, key: string) => kindOf(key) });
 
 export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "editorial"): string {
   const dark = t.key === "ink";

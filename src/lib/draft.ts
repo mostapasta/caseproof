@@ -1,5 +1,5 @@
 // The case study draft and its evidence flags. Shared by the browser and the server.
-import { SECTIONS, sectionLabel } from "./sections";
+import { SECTION_DEFS, sectionLabel, sectionsOf } from "./sections";
 
 // A source is either an interview answer or a material item: "answer:<id>" or "material:<id>".
 export type SourceRef = `answer:${string}` | `material:${string}`;
@@ -39,6 +39,7 @@ export type Draft = {
   projectId: string;
   sections: Record<string, Sentence[]>;
   flags: Flag[];
+  structure?: string; // the story structure (classic, process, short); empty = classic
   order?: string[]; // the designer's order for the finished case study
   custom?: { key: string; label: string }[]; // sections the designer added
   hidden?: string[]; // sections the designer removed (kept, so they can be added back)
@@ -64,15 +65,15 @@ export type SourcePayload = {
   materials: { id: string; type: "image" | "text"; name: string; caption: string; text?: string }[];
 };
 
-export type ProjectPayload = { name: string; role: string; timeframe: string };
+export type ProjectPayload = { name: string; role: string; timeframe: string; structure?: string };
 
 /* ---------- Sections of a draft: the six built-in ones plus any the designer added ---------- */
 export type SectionInfo = { key: string; label: string; custom: boolean };
 
 /** Every section, in the designer's order, including removed ones. */
-export function allSections(draft: Pick<Draft, "order" | "custom">): SectionInfo[] {
+export function allSections(draft: Pick<Draft, "order" | "custom" | "structure">): SectionInfo[] {
   const list: SectionInfo[] = [
-    ...SECTIONS.map((s) => ({ key: s.key as string, label: s.label as string, custom: false })),
+    ...sectionsOf(draft.structure).map((s) => ({ key: s.key, label: s.label, custom: false })),
     ...(draft.custom ?? []).map((c) => ({ ...c, custom: true })),
   ];
   const order = (draft.order ?? []).filter((k) => list.some((s) => s.key === k));
@@ -81,7 +82,7 @@ export function allSections(draft: Pick<Draft, "order" | "custom">): SectionInfo
 }
 
 /** The sections that are in the case study (not removed), in order. */
-export function visibleSections(draft: Pick<Draft, "order" | "custom" | "hidden">): SectionInfo[] {
+export function visibleSections(draft: Pick<Draft, "order" | "custom" | "hidden" | "structure">): SectionInfo[] {
   return allSections(draft).filter((s) => !(draft.hidden ?? []).includes(s.key));
 }
 
@@ -92,7 +93,7 @@ export function labelFor(draft: Pick<Draft, "custom">, key: string) {
 /** Labels for every section, to send to the AI. */
 export function labelsOf(draft: Pick<Draft, "custom">): Record<string, string> {
   return Object.fromEntries([
-    ...SECTIONS.map((s) => [s.key, s.label]),
+    ...Object.entries(SECTION_DEFS).map(([k, d]) => [k, d.label]),
     ...(draft.custom ?? []).map((c) => [c.key, c.label]),
   ]);
 }

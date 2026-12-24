@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "@/components/ui";
 import { addAnswer, getDraft, listAnswers, listMaterials, saveAnswer, saveDraft } from "@/lib/db";
 import { labelFor, labelsOf, visibleSections, type Draft, type Flag, type Sentence, type SourcePayload, type SourceRef } from "@/lib/draft";
-import { SECTION_KEYS } from "@/lib/sections";
+import { isBuiltIn } from "@/lib/sections";
 import type { Answer, Material, Project } from "@/lib/types";
 
 // Screen C · Draft editor with evidence check.
@@ -53,6 +53,7 @@ export default function DraftStep({
               ...Object.fromEntries(customKeys.map((k) => [k, old!.sections[k] ?? []])),
             },
             flags: [...data.flags, ...(old?.flags ?? []).filter((f) => customKeys.includes(f.section))],
+            structure: project.structure ?? old?.structure,
             order: old?.order,
             custom: old?.custom,
             hidden: old?.hidden,
@@ -152,7 +153,7 @@ export default function DraftStep({
         <div className="mt-10 card p-8">
           <p className="text-lg font-medium">Writing your draft…</p>
           <p className="mt-2 text-base leading-relaxed text-muted">
-            Vera is turning your answers into six sections, then checking every sentence
+            Vera is turning your story into six sections, then checking every sentence
             against your material. This takes about a minute.
           </p>
           <div className="mt-6 space-y-3" aria-hidden>
@@ -312,7 +313,7 @@ export default function DraftStep({
                   const all = [...answers, answer];
                   setAnswers(all);
                   const sources = toPayload(all, materials);
-                  if (s.placeholder && !(SECTION_KEYS as string[]).includes(section)) {
+                  if (s.placeholder && !isBuiltIn(section)) {
                     // A section the designer added: the answer itself becomes its first sentence
                     await applySection(section, [{ id: crypto.randomUUID(), text: answer.text, sources: [`answer:${answer.id}`] }], {
                       recheck: true,
@@ -404,7 +405,7 @@ export default function DraftStep({
 
       <div className="mt-14 flex flex-wrap items-center gap-4 border-t border-line pt-8">
         <button type="button" className={btnPrimary} onClick={onContinue} disabled={writing || checking !== null}>
-          Continue to export →
+          Continue to share →
         </button>
         {openFlags.length > 0 && (
           <p className="text-sm text-muted">
@@ -419,7 +420,7 @@ export default function DraftStep({
 function Heading() {
   return (
     <div className="max-w-2xl">
-      <Title quiet="every claim, with its source">Review your draft</Title>
+      <Title quiet="every line, with its source">Shape your story</Title>
       <p className="mt-4 text-base leading-relaxed text-muted">
         Every sentence shows where it comes from. Yellow marks what your material doesn’t back up yet.
       </p>
@@ -769,6 +770,7 @@ function AnswerMore({
     asked.current = true;
     post("/api/interview", {
       project: projectInfo(project),
+      structure: project.structure,
       materials: materials.map(({ id, type, name, caption, text }) => ({ id, type, name, caption, text })),
       answers: answers.map((a) => ({
         question: a.question,
@@ -970,7 +972,7 @@ async function post(url: string, body: unknown) {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
-const projectInfo = (p: Project) => ({ name: p.name, role: p.role, timeframe: p.timeframe });
+const projectInfo = (p: Project) => ({ name: p.name, role: p.role, timeframe: p.timeframe, structure: p.structure });
 
 function placeholder(name: string): Sentence {
   return {

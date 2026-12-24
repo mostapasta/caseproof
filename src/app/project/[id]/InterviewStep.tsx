@@ -4,10 +4,9 @@ import Title from "@/components/Title";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "@/components/ui";
 import { addAnswer, listAnswers, listMaterials, saveAnswer } from "@/lib/db";
-import { sectionLabel } from "@/lib/sections";
+import { beatOf, sectionLabel, structureOf } from "@/lib/sections";
 import {
-  INTERVIEW_LENGTH,
-  INTERVIEW_MAX,
+  interviewLength,
   type Answer,
   type Material,
   type Project,
@@ -33,6 +32,7 @@ export default function InterviewStep({
 
   const open = answers?.find((a) => a.status === "open") ?? null;
   const done = (answers ?? []).filter((a) => a.status !== "open");
+  const { length: INTERVIEW_LENGTH, max: INTERVIEW_MAX } = interviewLength(project);
   const target = extra ? Math.min(done.length + 1, INTERVIEW_MAX) : INTERVIEW_LENGTH;
   const finished = answers !== null && !open && done.length >= target;
 
@@ -48,6 +48,7 @@ export default function InterviewStep({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             project: { name: project.name, role: project.role, timeframe: project.timeframe },
+            structure: project.structure,
             materials: mats.map(({ id, type, name, caption, text }) => ({
               id,
               type,
@@ -93,7 +94,7 @@ export default function InterviewStep({
       const answered = a.filter((x) => x.status !== "open").length;
       if (!a.some((x) => x.status === "open") && answered < INTERVIEW_LENGTH) askNext(a, m);
     });
-  }, [project.id, askNext]);
+  }, [project.id, askNext, INTERVIEW_LENGTH]);
 
   async function respond(status: "answered" | "skipped") {
     if (!open || !answers) return;
@@ -168,6 +169,10 @@ export default function InterviewStep({
   if (answers === null) return null;
 
   const number = done.length + 1;
+  // The story's beats, in order, for this project's structure
+  const storyBeats = [...new Set(structureOf(project.structure).sections.map(beatOf))];
+  const lastSection = open?.section ?? done[done.length - 1]?.section;
+  const currentBeat = lastSection ? Math.max(0, storyBeats.indexOf(beatOf(lastSection))) : 0;
   const lastAnswered = [...done].reverse().find((a) => a.status === "answered") ?? null;
   const canSend = picked.length > 0 || draft.trim().length > 0;
   const options = open?.options ?? [];
@@ -180,13 +185,35 @@ export default function InterviewStep({
 
   return (
     <section>
-      <Title quiet="one question at a time">Tell the story</Title>
+      <Title quiet="one question at a time">Tell your story</Title>
       <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted">
-        Answer in your own words. If you don’t know, skip it: Vera never fills in gaps for you.
+        Tell it like you’d tell a friend: what happened, what was hard, what you decided. Pick a
+        quick answer or use your own words. Don’t know? Skip it: Vera never fills in gaps for you.
       </p>
 
+      {/* Story map: where this question sits in the arc of the story */}
+      <ol className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" aria-label="Story map">
+        {storyBeats.map((b, i) => {
+          const state = finished || i < currentBeat ? "done" : i === currentBeat ? "now" : "next";
+          return (
+            <li key={b} className="flex items-center gap-2">
+              {i > 0 && <span aria-hidden className="text-line">→</span>}
+              <span
+                aria-current={state === "now" ? "step" : undefined}
+                className={
+                  state === "now" ? "font-medium text-foreground" : state === "done" ? "text-moss" : "text-quiet"
+                }
+              >
+                {state === "done" && <span aria-hidden>✓ </span>}
+                {b}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
       {/* Progress: one segment per question */}
-      <div className="mt-6 flex max-w-md items-center gap-4">
+      <div className="mt-4 flex max-w-md items-center gap-4">
         <div
           className="flex flex-1 gap-1"
           role="progressbar"
@@ -260,7 +287,7 @@ export default function InterviewStep({
             {open && (
               <>
                 <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                  {sectionLabel(open.section)}
+                  <span className="text-brand">{beatOf(open.section)}</span> · {sectionLabel(open.section)}
                 </p>
                 <h2 className="mt-2 text-2xl font-semibold leading-snug tracking-tight">
                   {open.question}
@@ -338,7 +365,7 @@ export default function InterviewStep({
       {/* Finished */}
       {finished && (
         <div className="mt-8 card p-8">
-          <h2 className="text-2xl font-semibold tracking-tight">Interview done</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">That’s your story, for now</h2>
           <p className="mt-2 text-base text-muted">
             You answered {done.filter((a) => a.status === "answered").length} questions
             and skipped {done.filter((a) => a.status === "skipped").length}. Skipped
@@ -346,7 +373,7 @@ export default function InterviewStep({
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <button className={btnPrimary} onClick={onContinue}>
-              Build my draft →
+              Shape my story →
             </button>
             {done.length < INTERVIEW_MAX && (
               <button className={btnGhost} onClick={askOneMore}>

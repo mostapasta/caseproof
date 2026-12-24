@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnSmallDark, focusRing } from "@/components/ui";
 import { recolor, svgDataUrl, type ArtKind } from "@/lib/art";
 import type { Draft, Illustration, Visual } from "@/lib/draft";
-import { KIND } from "@/lib/export";
+import { kindOf } from "@/lib/sections";
 import type { Theme } from "@/lib/themes";
 import type { Material } from "@/lib/types";
 
@@ -46,7 +46,7 @@ export default function VisualsPanel({
   onBack: () => void;
 }) {
   const visual: Visual = draft.visuals?.[sectionKey] ?? {};
-  const kind = (KIND[sectionKey] ?? "intro") as ArtKind;
+  const kind = kindOf(sectionKey) as ArtKind;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [describing, setDescribing] = useState(false);

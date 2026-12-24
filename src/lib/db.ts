@@ -64,7 +64,7 @@ export async function getProject(id: string): Promise<Project | undefined> {
 }
 
 export async function createProject(
-  input: Pick<Project, "name" | "role" | "timeframe">,
+  input: Pick<Project, "name" | "role" | "timeframe" | "structure">,
 ): Promise<Project> {
   const now = Date.now();
   const project: Project = {
@@ -72,6 +72,7 @@ export async function createProject(
     name: input.name.trim(),
     role: input.role.trim(),
     timeframe: input.timeframe.trim(),
+    structure: input.structure ?? "classic",
     step: "upload",
     createdAt: now,
     updatedAt: now,
