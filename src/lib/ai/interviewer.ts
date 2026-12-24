@@ -11,7 +11,7 @@ export type InterviewInput = {
   materials: { id: string; type: "image" | "text"; name: string; caption: string; text?: string }[];
   answers: { question: string; section: SectionKey; answer: string; skipped: boolean }[];
   // "Answer more" from the draft: ask about this one gap
-  focus?: { section: SectionKey; claim: string | null; reason: string };
+  focus?: { section: string; label?: string; claim: string | null; reason: string };
 };
 
 export type NextQuestion = {
@@ -80,10 +80,10 @@ ${answers}
 
 ${
   input.focus
-    ? `The draft has a gap in the ${sectionLabel(input.focus.section)} section. ${
+    ? `The draft has a gap in the ${(input.focus.label ?? sectionLabel(input.focus.section))} section. ${
         input.focus.claim ? `This sentence isn't backed up yet: "${input.focus.claim}". ` : "The section is empty. "
       }Why: ${input.focus.reason}
-Ask ONE question for the ${sectionLabel(input.focus.section)} section that gets the designer to tell you what actually happened or what they have that shows it. Don't assume the claim is true.`
+Ask ONE question for the ${(input.focus.label ?? sectionLabel(input.focus.section))} section that gets the designer to tell you what actually happened or what they have that shows it. Don't assume the claim is true.`
     : "Ask the next question."
 }`;
 }
@@ -105,7 +105,7 @@ export async function askNextQuestion(input: InterviewInput): Promise<NextQuesti
   const known = new Set(input.materials.map((m) => m.id));
   return {
     question: parsed.question,
-    section: input.focus?.section ?? (SECTION_KEYS.includes(parsed.section) ? parsed.section : "process"),
+    section: (input.focus?.section as SectionKey) ?? (SECTION_KEYS.includes(parsed.section) ? parsed.section : "process"),
     materialId: parsed.materialId && known.has(parsed.materialId) ? parsed.materialId : null,
     options: (parsed.options ?? [])
       .map((o) => o.trim())
@@ -176,14 +176,19 @@ const FOLLOW_UP_OPTIONS: Record<SectionKey, string[]> = {
 
 function practiceQuestion(input: InterviewInput): NextQuestion {
   if (input.focus) {
-    const label = sectionLabel(input.focus.section).toLowerCase();
+    const label = (input.focus.label ?? sectionLabel(input.focus.section)).toLowerCase();
     return {
       question: input.focus.claim
         ? `What do you have that shows this: “${input.focus.claim}”?`
         : `Tell me about the ${label} of this project. What actually happened?`,
-      section: input.focus.section,
+      section: input.focus.section as SectionKey,
       materialId: null,
-      options: FOLLOW_UP_OPTIONS[input.focus.section],
+      options: FOLLOW_UP_OPTIONS[input.focus.section as SectionKey] ?? [
+        "Something I did",
+        "Something the team did",
+        "Something I can show",
+        "Not sure yet",
+      ],
     };
   }
   const next = PRACTICE[Math.min(input.answers.length, PRACTICE.length - 1)];

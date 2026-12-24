@@ -1,7 +1,6 @@
 // Turns a draft into a finished case study: a single web page (images inside) or Markdown + images in a .zip.
 // Runs in the browser. No libraries needed.
-import type { Draft } from "./draft";
-import { SECTIONS, sectionLabel, type SectionKey } from "./sections";
+import { visibleSections, type Draft } from "./draft";
 import { theme, type Theme } from "./themes";
 import type { Material, Project } from "./types";
 
@@ -17,14 +16,12 @@ export type Figure = {
 export type CaseStudy = {
   title: string;
   meta: string;
-  sections: { key: SectionKey; label: string; text: string; figures: Figure[] }[];
+  sections: { key: string; label: string; text: string; figures: Figure[] }[];
 };
 
-/** The designer's section order, with any missing sections added at the end. */
-export function sectionOrder(draft: Draft): SectionKey[] {
-  const keys = SECTIONS.map((s) => s.key as SectionKey);
-  const order = (draft.order ?? []).filter((k) => keys.includes(k));
-  return [...order, ...keys.filter((k) => !order.includes(k))];
+/** The keys of the sections in the case study, in the designer's order. */
+export function sectionOrder(draft: Draft): string[] {
+  return visibleSections(draft).map((s) => s.key);
 }
 
 /** Collect the text and the images each section's sentences point to. Empty sections are left out. */
@@ -32,8 +29,7 @@ export async function buildCaseStudy(project: Project, draft: Draft, materials: 
   const used = new Set<string>();
   const sections: CaseStudy["sections"] = [];
   let n = 0;
-  for (const key of sectionOrder(draft)) {
-    const label = sectionLabel(key);
+  for (const { key, label } of visibleSections(draft)) {
     const sentences = (draft.sections[key] ?? []).filter((s) => !s.placeholder && s.text.trim());
     if (sentences.length === 0) continue;
     const figures: Figure[] = [];

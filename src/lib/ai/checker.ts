@@ -1,6 +1,6 @@
 // AI job 3 · Evidence checker
 // Reads every sentence next to the sources it names, and flags what they don't back up.
-import { SECTIONS, SECTION_KEYS, sectionLabel, type SectionKey } from "@/lib/sections";
+import { sectionLabel } from "@/lib/sections";
 import type { Flag, Sentence, SourcePayload } from "@/lib/draft";
 import { askJson, isPractice, WRITING_MODEL } from "./client";
 
@@ -49,13 +49,15 @@ type RawCheck = {
 
 /** Checks the given sections and returns fresh flags for them. */
 export async function checkEvidence(
-  sections: Partial<Record<SectionKey, Sentence[]>>,
+  sections: Record<string, Sentence[] | undefined>,
   sources: SourcePayload,
+  labels: Record<string, string> = {},
 ): Promise<Flag[]> {
+  const label = (key: string) => labels[key] ?? sectionLabel(key);
   const flags: Flag[] = [];
-  const toCheck: { alias: string; section: SectionKey; sentence: Sentence }[] = [];
+  const toCheck: { alias: string; section: string; sentence: Sentence }[] = [];
 
-  for (const key of SECTION_KEYS) {
+  for (const key of Object.keys(sections)) {
     const sentences = sections[key];
     if (!sentences) continue;
     const real = sentences.filter((s) => !s.placeholder && s.text.trim());
@@ -65,8 +67,8 @@ export async function checkEvidence(
         section: key,
         sentenceId: null,
         kind: "empty",
-        claim: sectionLabel(key),
-        reason: `${sectionLabel(key)} is empty.`,
+        claim: label(key),
+        reason: `${label(key)} is empty.`,
         suggestion: "Answer a question about it, or write it yourself.",
         rewrite: "",
         status: "open",
@@ -83,7 +85,7 @@ export async function checkEvidence(
     : await askJson<RawCheck>({
         model: WRITING_MODEL,
         system: SYSTEM,
-        prompt: describe(toCheck, sources),
+        prompt: describe(toCheck, sources, label),
         schema: SCHEMA,
         maxTokens: 3000,
       });
@@ -108,8 +110,9 @@ export async function checkEvidence(
 }
 
 function describe(
-  items: { alias: string; section: SectionKey; sentence: Sentence }[],
+  items: { alias: string; section: string; sentence: Sentence }[],
   sources: SourcePayload,
+  label: (key: string) => string,
 ) {
   const lookup = (ref: string) => {
     const [kind, id] = ref.split(":");
@@ -125,7 +128,7 @@ function describe(
   return items
     .map(({ alias, section, sentence }) => {
       const src = sentence.sources.map(lookup).filter(Boolean);
-      return `${alias} [${SECTIONS.find((s) => s.key === section)!.label}] "${sentence.text}"\n  sources:\n${src.length ? src.map((s) => `   - ${s}`).join("\n") : "   (none)"}`;
+      return `${alias} [${label(section)}] "${sentence.text}"\n  sources:\n${src.length ? src.map((s) => `   - ${s}`).join("\n") : "   (none)"}`;
     })
     .join("\n\n");
 }

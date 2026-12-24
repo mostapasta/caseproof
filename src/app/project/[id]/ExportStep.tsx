@@ -1,9 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { btnGhost, btnPrimary, focusRing } from "@/components/ui";
+import { btnGhost, btnPrimary, btnSmallDark, focusRing } from "@/components/ui";
 import { addAnswer, getDraft, listAnswers, listMaterials, saveAnswer, saveDraft } from "@/lib/db";
-import type { Draft, Flag, Sentence, SourcePayload, SourceRef } from "@/lib/draft";
+import {
+  allSections,
+  labelFor,
+  labelsOf,
+  visibleSections,
+  type Draft,
+  type Flag,
+  type Sentence,
+  type SourcePayload,
+  type SourceRef,
+} from "@/lib/draft";
 import type { ChatTurn, EditResult } from "@/lib/ai/editor";
 import {
   buildCaseStudy,
@@ -14,7 +24,6 @@ import {
   toMarkdownZip,
   type CaseStudy,
 } from "@/lib/export";
-import { sectionLabel, type SectionKey } from "@/lib/sections";
 import { THEMES, theme as getTheme } from "@/lib/themes";
 import type { Answer, Material, Project } from "@/lib/types";
 
@@ -80,7 +89,36 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
     );
   }
 
-  const openFlags = draft.flags.filter((f) => f.status === "open").length;
+  const visible = sectionOrder(draft);
+  const openFlags = draft.flags.filter((f) => f.status === "open" && visible.includes(f.section)).length;
+
+  // Add a section of your own. What you write in it is your own statement, saved as evidence.
+  async function addSection(label: string, text: string) {
+    if (!draft) return;
+    const key = `custom-${crypto.randomUUID().slice(0, 8)}`;
+    let sentences: Sentence[] = [placeholder(label)];
+    let flags: Flag[] = [emptyFlag(key, label)];
+    if (text.trim()) {
+      const a = await addAnswer({
+        projectId: project.id,
+        question: `Written for the “${label}” section`,
+        section: key,
+        materialId: null,
+        options: [],
+        fromDraft: true,
+      });
+      const saved = (await saveAnswer(a.id, { text: text.trim(), status: "answered" })) ?? a;
+      setAnswers((list) => [...list, saved]);
+      sentences = [{ id: crypto.randomUUID(), text: text.trim(), sources: [`answer:${saved.id}`] }];
+      flags = [];
+    }
+    await update({
+      custom: [...(draft.custom ?? []), { key, label }],
+      order: [...allSections(draft).map((x) => x.key), key],
+      sections: { ...draft.sections, [key]: sentences },
+      flags: [...draft.flags, ...flags],
+    });
+  }
 
   return (
     <section>
@@ -136,7 +174,17 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
       <div className="mt-8 grid gap-6 xl:grid-cols-[230px_minmax(0,1fr)_340px]">
         {/* Left: outline and look */}
         <div className="space-y-6 xl:sticky xl:top-24 xl:self-start">
-          <Outline draft={draft} onReorder={(order) => update({ order })} />
+          <Outline
+            draft={draft}
+            onReorder={(order) => {
+              // keep removed sections in the saved order too, after the visible ones
+              const hidden = allSections(draft).map((x) => x.key).filter((k) => !order.includes(k));
+              update({ order: [...order, ...hidden] });
+            }}
+            onRemove={(key) => update({ hidden: [...(draft.hidden ?? []), key] })}
+            onRestore={(key) => update({ hidden: (draft.hidden ?? []).filter((k) => k !== key) })}
+            onAdd={addSection}
+          />
           <LookPicker value={look.key} onChange={(key) => update({ theme: key })} />
         </div>
 
@@ -169,21 +217,39 @@ function Heading() {
   );
 }
 
-/* ---------- Outline: drag sections, or move them with the arrow buttons ---------- */
-function Outline({ draft, onReorder }: { draft: Draft; onReorder: (order: SectionKey[]) => void }) {
-  const [local, setOrder] = useState<SectionKey[] | null>(null); // order while you're moving things
-  const [dragging, setDragging] = useState<SectionKey | null>(null);
+/* ---------- Outline: drag, move, remove and add sections ---------- */
+function Outline({
+  draft,
+  onReorder,
+  onRemove,
+  onRestore,
+  onAdd,
+}: {
+  draft: Draft;
+  onReorder: (order: string[]) => void;
+  onRemove: (key: string) => void;
+  onRestore: (key: string) => void;
+  onAdd: (label: string, text: string) => Promise<void>;
+}) {
+  const [local, setOrder] = useState<string[] | null>(null); // order while you're moving things
+  const [dragging, setDragging] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
-  const order = local ?? sectionOrder(draft);
+  const [adding, setAdding] = useState(false);
+  const visible = visibleSections(draft);
+  const keys = visible.map((s) => s.key);
+  const order = local && local.length === keys.length && local.every((k) => keys.includes(k)) ? local : keys;
+  const removed = allSections(draft).filter((s) => (draft.hidden ?? []).includes(s.key));
+  const label = (k: string) => labelFor(draft, k);
+  const hasText = (k: string) => (draft.sections[k] ?? []).some((s) => !s.placeholder && s.text.trim());
 
-  const hasText = (k: SectionKey) => (draft.sections[k] ?? []).some((s) => !s.placeholder && s.text.trim());
-
-  function move(key: SectionKey, to: number) {
+  function move(key: string, to: number) {
     const next = order.filter((k) => k !== key);
     next.splice(Math.max(0, Math.min(to, next.length)), 0, key);
     setOrder(next);
     return next;
   }
+
+  const iconBtn = `flex h-7 w-7 items-center justify-center rounded-lg text-sm hover:bg-white disabled:opacity-30 ${focusRing}`;
 
   return (
     <div className="rounded-3xl border border-line p-4">
@@ -223,38 +289,170 @@ function Outline({ draft, onReorder }: { draft: Draft; onReorder: (order: Sectio
               </svg>
             </span>
             <span className="w-5 text-xs font-semibold tabular-nums text-muted">{String(i + 1).padStart(2, "0")}</span>
-            <span className={`min-w-0 flex-1 truncate text-[15px] ${hasText(key) ? "" : "text-muted line-through"}`}>
-              {sectionLabel(key)}
+            <span className={`min-w-0 flex-1 truncate text-[15px] ${hasText(key) ? "" : "text-muted"}`}>
+              {label(key)}
             </span>
             {!hasText(key) && <span className="text-[11px] text-muted">empty</span>}
             <span className="absolute inset-y-1 right-1 flex items-center rounded-lg bg-surface opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
-              {[
-                ["↑", -1, "up"],
-                ["↓", 1, "down"],
-              ].map(([icon, d, word]) => (
-                <button
-                  key={word as string}
-                  type="button"
-                  disabled={(d === -1 && i === 0) || (d === 1 && i === order.length - 1)}
-                  aria-label={`Move ${sectionLabel(key)} ${word}`}
-                  onClick={() => {
-                    const next = move(key, i + (d as number));
-                    onReorder(next);
-                    setAnnounce(`${sectionLabel(key)} moved to position ${next.indexOf(key) + 1}`);
-                  }}
-                  className={`h-7 w-7 rounded-lg text-sm hover:bg-white disabled:opacity-30 ${focusRing}`}
-                >
-                  {icon}
-                </button>
-              ))}
+              <button
+                type="button"
+                disabled={i === 0}
+                aria-label={`Move ${label(key)} up`}
+                onClick={() => {
+                  const next = move(key, i - 1);
+                  onReorder(next);
+                  setAnnounce(`${label(key)} moved to position ${next.indexOf(key) + 1}`);
+                }}
+                className={iconBtn}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                disabled={i === order.length - 1}
+                aria-label={`Move ${label(key)} down`}
+                onClick={() => {
+                  const next = move(key, i + 1);
+                  onReorder(next);
+                  setAnnounce(`${label(key)} moved to position ${next.indexOf(key) + 1}`);
+                }}
+                className={iconBtn}
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                disabled={order.length === 1}
+                aria-label={`Remove ${label(key)}`}
+                title="Remove from the case study"
+                onClick={() => {
+                  onRemove(key);
+                  setAnnounce(`${label(key)} removed. You can add it back below.`);
+                }}
+                className={iconBtn}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
             </span>
           </li>
         ))}
       </ol>
+
+      {adding ? (
+        <AddSectionForm
+          onCancel={() => setAdding(false)}
+          onAdd={async (name, text) => {
+            await onAdd(name, text);
+            setAdding(false);
+            setAnnounce(`${name} added at the end.`);
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className={`mt-2 flex w-full items-center gap-2 rounded-xl border border-dashed border-line px-3 py-2 text-[15px] font-medium transition hover:border-foreground ${focusRing}`}
+        >
+          <span aria-hidden className="text-lg leading-none">+</span> Add a section
+        </button>
+      )}
+
+      {removed.length > 0 && (
+        <div className="mt-4 border-t border-line px-2 pt-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Removed</p>
+          <ul className="mt-2 space-y-1">
+            {removed.map((s) => (
+              <li key={s.key} className="flex items-center justify-between gap-2 text-sm">
+                <span className="truncate text-muted">{s.label}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRestore(s.key);
+                    setAnnounce(`${s.label} added back.`);
+                  }}
+                  className={`shrink-0 rounded font-medium underline underline-offset-4 ${focusRing}`}
+                >
+                  Add back
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="sr-only" aria-live="polite">
         {announce}
       </p>
     </div>
+  );
+}
+
+function AddSectionForm({
+  onAdd,
+  onCancel,
+}: {
+  onAdd: (name: string, text: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const ideas = ["Research", "Team", "Tools", "Constraints", "Next steps"];
+  return (
+    <form
+      className="mt-2 rounded-2xl border border-line p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!name.trim() || saving) return;
+        setSaving(true);
+        await onAdd(name.trim(), text);
+      }}
+    >
+      <label htmlFor="new-section" className="text-sm font-medium">
+        Section name
+      </label>
+      <input
+        id="new-section"
+        autoFocus
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        maxLength={40}
+        placeholder="e.g. Research"
+        className={`mt-1.5 h-10 w-full rounded-xl border border-line px-3 text-[15px] outline-none focus:border-foreground`}
+      />
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {ideas.map((i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={() => setName(i)}
+            className={`rounded-full border border-line px-2.5 py-0.5 text-xs transition hover:border-foreground ${focusRing}`}
+          >
+            {i}
+          </button>
+        ))}
+      </div>
+      <label htmlFor="new-section-text" className="mt-3 block text-sm font-medium">
+        What should it say? <span className="font-normal text-muted">(optional)</span>
+      </label>
+      <textarea
+        id="new-section-text"
+        rows={3}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="In your own words. Or leave it empty and ask the AI to fill it."
+        className="mt-1.5 w-full resize-y rounded-xl border border-line px-3 py-2 text-[15px] leading-snug outline-none focus:border-foreground"
+      />
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <button type="submit" disabled={!name.trim() || saving} className={`${btnSmallDark} w-full whitespace-nowrap px-2 disabled:cursor-not-allowed disabled:bg-line disabled:text-muted`}>
+          {saving ? "Adding…" : "Add section"}
+        </button>
+        <button type="button" onClick={onCancel} className={`${btnGhost} w-full whitespace-nowrap px-2`}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -363,6 +561,7 @@ function Chat({
       const data: EditResult = await post("/api/edit", {
         project: { name: project.name, role: project.role, timeframe: project.timeframe },
         order: sectionOrder(draft),
+        labels: labelsOf(draft),
         sections: draft.sections,
         flags: draft.flags,
         sources: toPayload(answers, materials),
@@ -390,7 +589,7 @@ function Chat({
 
       // Apply the edits section by section
       const sections = { ...draft.sections };
-      const changed = new Set<SectionKey>();
+      const changed = new Set<string>();
       for (const e of data.edits) {
         const refs = e.sources
           .map((r) => (r.startsWith("fact:") ? factRef.get(r) : (r as SourceRef)))
@@ -406,9 +605,13 @@ function Chat({
 
       let next = draft;
       if (changed.size) {
-        for (const k of changed) if (sections[k].length === 0) sections[k] = [placeholder(k)];
+        for (const k of changed) if (sections[k].length === 0) sections[k] = [placeholder(labelFor(draft, k))];
         const partial = Object.fromEntries([...changed].map((k) => [k, sections[k]]));
-        const check = await post("/api/check", { sections: partial, sources: toPayload(allAnswers, materials) });
+        const check = await post("/api/check", {
+          sections: partial,
+          sources: toPayload(allAnswers, materials),
+          labels: labelsOf(draft),
+        });
         next = await saveDraft({ ...draft, sections, flags: mergeFlags(draft.flags, [...changed], check.flags) });
         onDraft(next);
       }
@@ -417,7 +620,7 @@ function Chat({
         {
           role: "assistant",
           text: data.reply,
-          changed: [...changed].map(sectionLabel),
+          changed: [...changed].map((k) => labelFor(draft, k)),
           undo: changed.size ? before : undefined,
         },
       ]);
@@ -548,7 +751,7 @@ async function post(url: string, body: unknown) {
 }
 
 /** Fresh flags for the changed sections; flags that didn't come back count as fixed. */
-function mergeFlags(old: Flag[], changed: SectionKey[], fresh: Flag[]): Flag[] {
+function mergeFlags(old: Flag[], changed: string[], fresh: Flag[]): Flag[] {
   const same = (a: Flag, b: Flag) => a.sentenceId === b.sentenceId && a.kind === b.kind;
   const fixed = old
     .filter((f) => changed.includes(f.section) && !fresh.some((n) => same(n, f)))
@@ -556,12 +759,26 @@ function mergeFlags(old: Flag[], changed: SectionKey[], fresh: Flag[]): Flag[] {
   return [...old.filter((f) => !changed.includes(f.section)), ...fixed, ...fresh];
 }
 
-function placeholder(key: SectionKey): Sentence {
+function placeholder(name: string): Sentence {
   return {
     id: crypto.randomUUID(),
-    text: `[Add something about ${sectionLabel(key).toLowerCase()}]`,
+    text: `[Add something about ${name.toLowerCase()}]`,
     sources: [],
     placeholder: true,
+  };
+}
+
+function emptyFlag(key: string, name: string): Flag {
+  return {
+    id: crypto.randomUUID(),
+    section: key,
+    sentenceId: null,
+    kind: "empty",
+    claim: name,
+    reason: `${name} is empty.`,
+    suggestion: "Write it yourself, or ask the AI to fill it from your answers.",
+    rewrite: "",
+    status: "open",
   };
 }
 

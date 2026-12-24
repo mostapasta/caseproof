@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "@/components/ui";
 import { addAnswer, getDraft, listAnswers, listMaterials, saveAnswer, saveDraft } from "@/lib/db";
-import type { Draft, Flag, Sentence, SourcePayload, SourceRef } from "@/lib/draft";
-import { SECTIONS, sectionLabel, type SectionKey } from "@/lib/sections";
+import { labelFor, labelsOf, visibleSections, type Draft, type Flag, type Sentence, type SourcePayload, type SourceRef } from "@/lib/draft";
+import { SECTION_KEYS } from "@/lib/sections";
 import type { Answer, Material, Project } from "@/lib/types";
 
 // Screen C · Draft editor with evidence check.
@@ -23,9 +23,9 @@ export default function DraftStep({
   const [answers, setAnswers] = useState<Answer[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [writing, setWriting] = useState(false);
-  const [checking, setChecking] = useState<SectionKey | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [section, setSection] = useState<SectionKey>("context");
+  const [picked, setSection] = useState<string | null>(null);
   const [active, setActive] = useState<Active>(null); // which sentence has a fix open
   const [peek, setPeek] = useState<{ sentenceId: string; ref: SourceRef } | null>(null);
   const [glow, setGlow] = useState<string | null>(null); // sentence just opened from the panel
@@ -41,11 +41,21 @@ export default function DraftStep({
       try {
         const data = await post("/api/draft", { project: projectInfo(project), sources: toPayload(a, m) });
         const now = Date.now();
+        // Keep what the designer set up: added sections, removed ones, order and look
+        const old = await getDraft(project.id);
+        const customKeys = (old?.custom ?? []).map((c) => c.key);
         setDraft(
           await saveDraft({
             projectId: project.id,
-            sections: data.sections,
-            flags: data.flags,
+            sections: {
+              ...data.sections,
+              ...Object.fromEntries(customKeys.map((k) => [k, old!.sections[k] ?? []])),
+            },
+            flags: [...data.flags, ...(old?.flags ?? []).filter((f) => customKeys.includes(f.section))],
+            order: old?.order,
+            custom: old?.custom,
+            hidden: old?.hidden,
+            theme: old?.theme,
             createdAt: now,
             updatedAt: now,
           }),
@@ -75,7 +85,7 @@ export default function DraftStep({
 
   /* ---------- Change one section, then re-check it ---------- */
   async function applySection(
-    key: SectionKey,
+    key: string,
     input: Sentence[],
     opts: { recheck?: boolean; flags?: Flag[]; sources?: SourcePayload } = {},
   ) {
@@ -90,6 +100,7 @@ export default function DraftStep({
         const data = await post("/api/check", {
           sections: { [key]: sentences },
           sources: opts.sources ?? toPayload(answers, materials),
+          labels: labelsOf(draft),
         });
         fresh = data.flags;
       } catch (e) {
@@ -102,9 +113,10 @@ export default function DraftStep({
       fresh = draft.flags.filter(
         (f) => f.section === key && f.status === "open" && sentences.some((s) => s.id === f.sentenceId),
       );
-      if (sentences.length === 0) fresh.push(emptyFlag(key));
+      if (sentences.length === 0) fresh.push(emptyFlag(key, labelFor(draft, key)));
     }
-    if (sentences.length === 0) sentences = input.some((s) => s.placeholder) ? input : [placeholder(key)];
+    if (sentences.length === 0)
+      sentences = input.some((s) => s.placeholder) ? input : [placeholder(labelFor(draft, key))];
 
     // A flag this section had before that isn't found again counts as fixed
     const same = (a: Flag, b: Flag) => a.sentenceId === b.sentenceId && a.kind === b.kind;
@@ -166,16 +178,19 @@ export default function DraftStep({
     );
   }
 
-  const order = SECTIONS.map((x) => x.key as SectionKey);
+  const list = visibleSections(draft);
+  const order = list.map((x) => x.key);
+  const section = picked && order.includes(picked) ? picked : order[0];
+  const label = (key: string) => labelFor(draft, key);
   const openFlags = draft.flags
-    .filter((f) => f.status === "open")
+    .filter((f) => f.status === "open" && order.includes(f.section))
     .sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section));
   const fixedCount = draft.flags.filter((f) => f.status === "fixed").length;
   const newerAnswers = !writing && answers.some((a) => a.createdAt > draft.createdAt && !a.fromDraft);
   const sentences = draft.sections[section] ?? [];
   const index = order.indexOf(section);
 
-  function pick(key: SectionKey) {
+  function pick(key: string) {
     setSection(key);
     setActive(null);
     setPeek(null);
@@ -221,7 +236,7 @@ export default function DraftStep({
         {/* Left: sections */}
         <nav aria-label="Sections" className="lg:sticky lg:top-8 lg:self-start">
           <ol className="flex gap-1 overflow-x-auto lg:flex-col">
-            {SECTIONS.map((s) => {
+            {list.map((s) => {
               const count = openFlags.filter((f) => f.section === s.key).length;
               const on = s.key === section;
               return (
@@ -253,7 +268,7 @@ export default function DraftStep({
         {/* Middle: the selected section */}
         <article className="min-w-0" aria-busy={checking === section}>
           <div className="flex items-baseline justify-between gap-4">
-            <h2 className="text-2xl font-semibold tracking-tight">{sectionLabel(section)}</h2>
+            <h2 className="text-2xl font-semibold tracking-tight">{label(section)}</h2>
             {checking === section && (
               <p className="text-sm text-muted" aria-live="polite">
                 Checking evidence…
@@ -267,6 +282,7 @@ export default function DraftStep({
                 key={s.id}
                 sentence={s}
                 section={section}
+                sectionName={label(section)}
                 flag={openFlags.find((f) =>
                   s.placeholder ? f.section === section && f.kind === "empty" : f.sentenceId === s.id,
                 )}
@@ -295,7 +311,13 @@ export default function DraftStep({
                   const all = [...answers, answer];
                   setAnswers(all);
                   const sources = toPayload(all, materials);
-                  if (s.placeholder) {
+                  if (s.placeholder && !(SECTION_KEYS as string[]).includes(section)) {
+                    // A section the designer added: the answer itself becomes its first sentence
+                    await applySection(section, [{ id: crypto.randomUUID(), text: answer.text, sources: [`answer:${answer.id}`] }], {
+                      recheck: true,
+                      sources,
+                    });
+                  } else if (s.placeholder) {
                     // Empty section: write just this section from the answers
                     setChecking(section);
                     try {
@@ -306,10 +328,10 @@ export default function DraftStep({
                       setChecking(null);
                     }
                   } else {
-                    const list = sentences.map((x) =>
+                    const updated = sentences.map((x) =>
                       x.id === s.id ? { ...x, sources: [...x.sources, `answer:${answer.id}` as SourceRef] } : x,
                     );
-                    await applySection(section, list, { recheck: true, sources });
+                    await applySection(section, updated, { recheck: true, sources });
                   }
                 }}
               />
@@ -330,14 +352,14 @@ export default function DraftStep({
           <div className="mt-10 flex items-center justify-between gap-3 border-t border-line pt-5">
             {index > 0 ? (
               <button type="button" className={btnGhost} onClick={() => pick(order[index - 1])}>
-                ← {sectionLabel(order[index - 1])}
+                ← {label(order[index - 1])}
               </button>
             ) : (
               <span />
             )}
             {index < order.length - 1 && (
               <button type="button" className={btnGhost} onClick={() => pick(order[index + 1])}>
-                {sectionLabel(order[index + 1])} →
+                {label(order[index + 1])} →
               </button>
             )}
           </div>
@@ -363,7 +385,7 @@ export default function DraftStep({
                       className={`w-full rounded-2xl bg-accent-soft p-4 text-left transition hover:bg-accent/40 ${focusRing}`}
                     >
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-                        {sectionLabel(f.section)}
+                        {label(f.section)}
                       </span>
                       {f.kind === "unsupported" && (
                         <span className="mt-1.5 line-clamp-2 block text-sm font-medium">“{f.claim}”</span>
@@ -408,6 +430,7 @@ function Heading() {
 function SentenceBlock({
   sentence,
   section,
+  sectionName,
   flag,
   glow,
   active,
@@ -424,7 +447,8 @@ function SentenceBlock({
   onAnswered,
 }: {
   sentence: Sentence;
-  section: SectionKey;
+  section: string;
+  sectionName: string;
   flag?: Flag;
   glow: boolean;
   active: Tool | null;
@@ -460,6 +484,7 @@ function SentenceBlock({
       answers={answers}
       materials={materials}
       section={section}
+      sectionName={sectionName}
       flag={flag}
       onCancel={() => onTool(null)}
       onDone={onAnswered}
@@ -473,7 +498,7 @@ function SentenceBlock({
       <div id={`s-${sentence.id}`} className={`rounded-2xl border border-dashed border-line p-5 transition ${ring}`}>
         <p className="flex flex-wrap items-center gap-2 text-base">
           <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold">Missing</span>
-          <span className="text-muted">Nothing in your answers covers {sectionLabel(section).toLowerCase()} yet.</span>
+          <span className="text-muted">Nothing in your answers covers {sectionName.toLowerCase()} yet.</span>
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           {fix("more", "Answer more")}
@@ -715,6 +740,7 @@ function AnswerMore({
   answers,
   materials,
   section,
+  sectionName,
   flag,
   onCancel,
   onDone,
@@ -722,7 +748,8 @@ function AnswerMore({
   project: Project;
   answers: Answer[];
   materials: Material[];
-  section: SectionKey;
+  section: string;
+  sectionName: string;
   flag?: Flag;
   onCancel: () => void;
   onDone: (answer: Answer) => void;
@@ -751,12 +778,13 @@ function AnswerMore({
       focus: {
         section,
         claim: flag?.kind === "unsupported" ? flag.claim : null,
-        reason: flag?.reason ?? `${sectionLabel(section)} is empty.`,
+        label: sectionName,
+        reason: flag?.reason ?? `${sectionName} is empty.`,
       },
     })
       .then((d) => setQuestion({ question: d.question, options: d.options ?? [], materialId: d.materialId }))
       .catch((e) => setError(message(e)));
-  }, [project, answers, materials, section, flag]);
+  }, [project, answers, materials, section, sectionName, flag]);
 
   const canSend = picked.length > 0 || own.trim().length > 0;
 
@@ -943,23 +971,23 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 
 const projectInfo = (p: Project) => ({ name: p.name, role: p.role, timeframe: p.timeframe });
 
-function placeholder(key: SectionKey): Sentence {
+function placeholder(name: string): Sentence {
   return {
     id: crypto.randomUUID(),
-    text: `[Add something about ${sectionLabel(key).toLowerCase()}]`,
+    text: `[Add something about ${name.toLowerCase()}]`,
     sources: [],
     placeholder: true,
   };
 }
 
-function emptyFlag(key: SectionKey): Flag {
+function emptyFlag(key: string, name: string): Flag {
   return {
     id: crypto.randomUUID(),
     section: key,
     sentenceId: null,
     kind: "empty",
-    claim: sectionLabel(key),
-    reason: `${sectionLabel(key)} is empty.`,
+    claim: name,
+    reason: `${name} is empty.`,
     suggestion: "Answer a question about it, or write it yourself.",
     rewrite: "",
     status: "open",

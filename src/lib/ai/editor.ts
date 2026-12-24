@@ -1,7 +1,7 @@
 // AI job 5 · Case study editor (the chat beside the preview)
 // Edits the case study on request, using only the designer's answers, material and
 // facts the designer states in the chat. Every change is re-checked for evidence afterwards.
-import { SECTIONS, SECTION_KEYS, sectionLabel, type SectionKey } from "@/lib/sections";
+import { sectionLabel } from "@/lib/sections";
 import type { Flag, ProjectPayload, Sentence, SourcePayload, SourceRef } from "@/lib/draft";
 import { askJson, isPractice, WRITING_MODEL } from "./client";
 
@@ -9,8 +9,9 @@ export type ChatTurn = { role: "user" | "assistant"; text: string };
 
 export type EditInput = {
   project: ProjectPayload;
-  order: SectionKey[];
-  sections: Record<SectionKey, Sentence[]>;
+  order: string[]; // the sections in the case study, in order (may include ones the designer added)
+  labels: Record<string, string>;
+  sections: Record<string, Sentence[]>;
   flags: Flag[];
   sources: SourcePayload;
   history: ChatTurn[];
@@ -18,7 +19,7 @@ export type EditInput = {
 };
 
 export type Edit = {
-  section: SectionKey;
+  section: string;
   action: "replace" | "add" | "remove";
   sentenceId: string | null;
   text: string;
@@ -27,7 +28,7 @@ export type Edit = {
 
 export type EditResult = {
   reply: string;
-  facts: { alias: string; section: SectionKey; text: string }[];
+  facts: { alias: string; section: string; text: string }[];
   edits: Edit[];
 };
 
@@ -47,7 +48,7 @@ Honesty rules (most important):
 
 Reply in 1–3 short, friendly sentences saying what you changed or what's missing. Use "edits": [] when you only answer.`;
 
-const SCHEMA = {
+const schemaFor = (keys: string[]) => ({
   type: "object",
   properties: {
     reply: { type: "string" },
@@ -57,7 +58,7 @@ const SCHEMA = {
         type: "object",
         properties: {
           alias: { type: "string" },
-          section: { type: "string", enum: SECTION_KEYS },
+          section: { type: "string", enum: keys },
           text: { type: "string" },
         },
         required: ["alias", "section", "text"],
@@ -69,7 +70,7 @@ const SCHEMA = {
       items: {
         type: "object",
         properties: {
-          section: { type: "string", enum: SECTION_KEYS },
+          section: { type: "string", enum: keys },
           action: { type: "string", enum: ["replace", "add", "remove"] },
           sentenceId: { type: ["string", "null"] },
           text: { type: "string" },
@@ -82,12 +83,12 @@ const SCHEMA = {
   },
   required: ["reply", "facts", "edits"],
   additionalProperties: false,
-};
+});
 
 type Raw = {
   reply: string;
-  facts: { alias: string; section: SectionKey; text: string }[];
-  edits: { section: SectionKey; action: Edit["action"]; sentenceId: string | null; text: string; sources: string[] }[];
+  facts: { alias: string; section: string; text: string }[];
+  edits: { section: string; action: Edit["action"]; sentenceId: string | null; text: string; sources: string[] }[];
 };
 
 export async function editCaseStudy(input: EditInput): Promise<EditResult> {
@@ -115,14 +116,14 @@ export async function editCaseStudy(input: EditInput): Promise<EditResult> {
     model: WRITING_MODEL,
     system: SYSTEM,
     prompt: describe(input, toAlias),
-    schema: SCHEMA,
+    schema: schemaFor(input.order),
     maxTokens: 3000,
   });
 
   const factAliases = new Set(raw.facts.map((f) => f.alias));
   const edits: Edit[] = [];
   for (const e of raw.edits) {
-    if (!SECTION_KEYS.includes(e.section)) continue;
+    if (!input.order.includes(e.section)) continue;
     const sentenceId = e.sentenceId ? (sentenceIds.get(e.sentenceId) ?? null) : null;
     if (e.action !== "add" && !sentenceId) continue;
     const sources = e.sources
@@ -133,19 +134,20 @@ export async function editCaseStudy(input: EditInput): Promise<EditResult> {
   }
   return {
     reply: raw.reply.trim(),
-    facts: raw.facts.filter((f) => SECTION_KEYS.includes(f.section) && f.text.trim()),
+    facts: raw.facts.filter((f) => input.order.includes(f.section) && f.text.trim()),
     edits,
   };
 }
 
 function describe(input: EditInput, toAlias: Map<string, string>) {
+  const label = (key: string) => input.labels[key] ?? sectionLabel(key);
   let n = 0;
   const study = input.order
     .map((key) => {
       const lines = (input.sections[key] ?? [])
         .filter((s) => !s.placeholder)
         .map((s) => `  S${++n}: "${s.text}" [sources: ${s.sources.map((r) => toAlias.get(r)).filter(Boolean).join(", ") || "none"}]`);
-      return `${sectionLabel(key)} (${key}):\n${lines.length ? lines.join("\n") : "  (empty)"}`;
+      return `${label(key)} (${key}):\n${lines.length ? lines.join("\n") : "  (empty)"}`;
     })
     .join("\n");
   const answers = input.sources.answers
@@ -156,7 +158,7 @@ function describe(input: EditInput, toAlias: Map<string, string>) {
     .join("\n");
   const flags = input.flags
     .filter((f) => f.status === "open")
-    .map((f) => `- ${sectionLabel(f.section)}: ${f.kind === "empty" ? "section is empty" : `"${f.claim}" – ${f.reason}`}`)
+    .map((f) => `- ${label(f.section)}: ${f.kind === "empty" ? "section is empty" : `"${f.claim}" – ${f.reason}`}`)
     .join("\n");
   const chat = input.history
     .slice(-8)
@@ -184,9 +186,10 @@ Designer: ${input.message}`;
 
 /* Practice mode: no AI. It can point out gaps, and nothing else. */
 function practiceEdit(input: EditInput): Raw {
-  const empty = SECTIONS.filter(
-    (s) => !(input.sections[s.key] ?? []).some((x) => !x.placeholder && x.text.trim()),
-  ).map((s) => s.label);
+  const label = (key: string) => input.labels[key] ?? sectionLabel(key);
+  const empty = input.order
+    .filter((k) => !(input.sections[k] ?? []).some((x) => !x.placeholder && x.text.trim()))
+    .map(label);
   const open = input.flags.filter((f) => f.status === "open" && f.kind === "unsupported");
   if (/lack|missing|gap|weak|improve|review|check|better/i.test(input.message)) {
     const parts: string[] = [];
@@ -205,15 +208,27 @@ function practiceEdit(input: EditInput): Raw {
   if (add) {
     const said = add[1].trim().replace(/[.!]*$/, "");
     const text = said.charAt(0).toUpperCase() + said.slice(1) + ".";
-    const section: SectionKey = /result|feedback|outcome|launch|improv|users? (said|liked)/i.test(said)
+    const guess = /result|feedback|outcome|launch|improv|users? (said|liked)/i.test(said)
       ? "outcome"
       : /decid|chose|chang/i.test(said)
         ? "decisions"
         : /learn|next time|differently/i.test(said)
           ? "reflection"
           : "process";
+    // A section named in the message wins ("add to Tools that …"), then the guess, then the first section
+    const named = input.order.find((k) => new RegExp(`\\b${label(k)}\\b`, "i").test(input.message));
+    const section = named ?? (input.order.includes(guess) ? guess : input.order[0]);
+    if (named) {
+      // drop "…, to Team" / "in the Team section" from the sentence itself
+      const clean = text.replace(new RegExp(`,?\\s*(to|in|under|for)\\s+(the\\s+)?${label(named)}(\\s+section)?\\.$`, "i"), ".");
+      return {
+        reply: `Added to ${label(section)}, based on what you just told me.`,
+        facts: [{ alias: "F1", section, text: clean }],
+        edits: [{ section, action: "add", sentenceId: null, text: clean, sources: ["F1"] }],
+      };
+    }
     return {
-      reply: `Added to ${sectionLabel(section)}, based on what you just told me.`,
+      reply: `Added to ${label(section)}, based on what you just told me.`,
       facts: [{ alias: "F1", section, text }],
       edits: [{ section, action: "add", sentenceId: null, text, sources: ["F1"] }],
     };
