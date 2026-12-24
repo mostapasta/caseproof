@@ -1,0 +1,122 @@
+// AI job · Analyst
+// Takes what the reader found in every item and puts it together: one set of facts, personas, numbers,
+// competitors, process stages, the designer's role, problems in the material, and what's still missing.
+// It only combines what the items say. Every result keeps its sources (M1 · page 3).
+import { FACT_TOPICS, practiceAnalyze, type Findings, type ItemNotes } from "@/lib/analysis";
+import { askJson, isPractice, WRITING_MODEL } from "./client";
+
+const SYSTEM = `You are the analyst inside Vera, an app that turns a UX designer's own work into an honest portfolio case study.
+
+You get the notes a reader made from each item of their work (M1, M2…): every fact with where it was found. Put them together like a senior UX designer preparing a case study.
+
+Rules:
+- Use only what the notes say. Never invent people, numbers, quotes, results or decisions. Never make a claim stronger.
+- Every result lists its sources: the item alias and where in it, copied from the notes.
+- facts: merge facts that say the same thing (keep all their sources). Keep the designer's own numbers and words. Write each in plain, first-person-neutral words, max 35 words.
+- role, team, timeline: one short line each from the notes, or "". tools: tool names found, or [].
+- personas: only personas the material actually describes (name, label, about, quote, goals, frustrations). "quote" only if the material has one. If none are described, [].
+- metrics: numbers that matter for a case study (participants, scores, percentages, market sizes), with a short label. Max 8.
+- competitors: products the material compares against, with a short note on how this project differs, if the material says.
+- process: the stages the designer went through, in order, with what happened in each, if the material shows them.
+- issues: problems in the material a careful reviewer would fix before publishing: two different names or numbers for the same thing (conflict), spelling mistakes in names or headings (typo), the same text repeated (duplicate), or a claim too vague to use (unclear). Say what's wrong and a simple fix. Never invent an issue.
+- gaps: what a strong UX case study needs that the material doesn't cover yet (for example: the problem, the designer's own role, research, how it was tested, the outcome, a reflection). For each, why it matters in one short line, and ONE friendly question to ask the designer (max 20 words). Max 6, most important first.
+- summary: two sentences on what the project is and what the material covers, in plain words.`;
+
+const SOURCES = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: { item: { type: "string" }, where: { type: "string" } },
+    required: ["item", "where"],
+    additionalProperties: false,
+  },
+};
+const obj = (properties: Record<string, unknown>) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+const strings = { type: "array", items: { type: "string" } };
+
+const SCHEMA = obj({
+  summary: { type: "string" },
+  role: { type: "string" },
+  team: { type: "string" },
+  tools: strings,
+  timeline: { type: "string" },
+  facts: { type: "array", items: obj({ topic: { type: "string", enum: FACT_TOPICS }, text: { type: "string" }, sources: SOURCES }) },
+  personas: {
+    type: "array",
+    items: obj({
+      name: { type: "string" },
+      label: { type: "string" },
+      about: { type: "string" },
+      quote: { type: "string" },
+      goals: strings,
+      frustrations: strings,
+      sources: SOURCES,
+    }),
+  },
+  metrics: { type: "array", items: obj({ value: { type: "string" }, label: { type: "string" }, sources: SOURCES }) },
+  competitors: { type: "array", items: obj({ name: { type: "string" }, note: { type: "string" }, sources: SOURCES }) },
+  process: { type: "array", items: obj({ name: { type: "string" }, what: { type: "string" }, sources: SOURCES }) },
+  issues: {
+    type: "array",
+    items: obj({
+      kind: { type: "string", enum: ["conflict", "typo", "duplicate", "unclear"] },
+      text: { type: "string" },
+      fix: { type: "string" },
+      sources: SOURCES,
+    }),
+  },
+  gaps: { type: "array", items: obj({ topic: { type: "string", enum: FACT_TOPICS }, why: { type: "string" }, question: { type: "string" } }) },
+});
+
+type Raw = Omit<Findings, "facts" | "practice"> & { facts: Omit<Findings["facts"][number], "id">[] };
+
+export async function analyze(
+  items: ItemNotes[],
+  project: { name: string; role: string; timeframe: string },
+): Promise<Findings> {
+  if (isPractice()) return practiceAnalyze(items);
+
+  const notes = items
+    .map((it) => {
+      const facts = it.facts
+        .map((f) => `  - [${f.topic}${f.where ? ` · ${f.where}` : ""}] ${f.text}${f.quote && f.quote !== f.text ? ` (“${f.quote}”)` : ""}`)
+        .join("\n");
+      const screen = it.screen.platform !== "none" && it.screen.shows ? `\n  screen (${it.screen.platform}): ${it.screen.shows}` : "";
+      return `${it.alias} · ${it.type} “${it.name}”: ${it.summary}${screen}\n${facts || "  (no facts)"}`;
+    })
+    .join("\n\n");
+
+  const raw = await askJson<Raw>({
+    model: WRITING_MODEL,
+    system: SYSTEM,
+    prompt: `Project: ${project.name}${project.role ? `\nDesigner's role, as they typed it: ${project.role}` : ""}${project.timeframe ? `\nTimeframe, as they typed it: ${project.timeframe}` : ""}
+
+Notes from each item:
+
+${notes}
+
+Put it together.`,
+    schema: SCHEMA,
+    maxTokens: 12000,
+  });
+
+  const valid = new Set(items.map((i) => i.alias));
+  const clean = <T extends { sources: { item: string; where: string }[] }>(list: T[]) =>
+    list.map((x) => ({ ...x, sources: x.sources.filter((s) => valid.has(s.item)) }));
+  return {
+    ...raw,
+    facts: clean(raw.facts)
+      .filter((f) => f.sources.length > 0)
+      .map((f, i) => ({ ...f, id: `F${i + 1}` })),
+    personas: clean(raw.personas),
+    metrics: clean(raw.metrics).filter((m) => m.sources.length > 0),
+    competitors: clean(raw.competitors),
+    process: clean(raw.process),
+    issues: clean(raw.issues),
+  };
+}

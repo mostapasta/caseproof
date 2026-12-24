@@ -1,58 +1,194 @@
 "use client";
 
-import Title from "@/components/Title";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import AppHeader from "@/components/AppHeader";
-import { btnGhost, btnPrimary } from "@/components/ui";
-import { createProject } from "@/lib/db";
-import { METHODS, questionPlan, sectionLabel, STRUCTURES, type MethodKey, type Phase, type StructureKey } from "@/lib/sections";
+import Title from "@/components/Title";
+import { btnGhost, btnPrimary, focusRing } from "@/components/ui";
+import { addMaterial, createProject } from "@/lib/db";
+import { METHODS } from "@/lib/sections";
+import { headingOf, TOPICS } from "@/lib/topics";
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_ITEMS, MAX_LINKS, MAX_PDF_BYTES, PDF_TYPE } from "@/lib/types";
 
-const fields = [
-  {
-    key: "name",
-    label: "Project name",
-    hint: "What you’d call it in your portfolio",
-    placeholder: "Booking app redesign",
-  },
-  {
-    key: "role",
-    label: "Your role",
-    hint: "What you did, in a few words",
-    placeholder: "UX researcher and designer",
-  },
-  {
-    key: "timeframe",
-    label: "Timeframe",
-    hint: "When it happened and for how long",
-    placeholder: "Oct – Dec 2026, 10 weeks",
-  },
-] as const;
+type Screen = { id: string; file: File; url: string; pdf: boolean };
 
-type Values = Record<(typeof fields)[number]["key"], string>;
+/** A link the designer pasted, made tidy: https added, and only web addresses. */
+function tidyLink(raw: string): string | null {
+  const text = raw.trim();
+  if (!text) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+    if (!url.hostname.includes(".")) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+const hostOf = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 
-export default function NewProject() {
+/** Which parts the notes already cover: a heading with text under it, or the topic's own words. */
+function covered(notes: string) {
+  const done = new Set<string>();
+  const lines = notes.split("\n");
+  for (const t of TOPICS) {
+    const at = lines.findIndex((l) => l.trim().toLowerCase().startsWith(headingOf(t.label).toLowerCase()));
+    if (at >= 0) {
+      const after = lines[at].trim().slice(headingOf(t.label).length).trim();
+      const below: string[] = [];
+      for (const l of lines.slice(at + 1)) {
+        if (TOPICS.some((x) => l.trim().toLowerCase().startsWith(headingOf(x.label).toLowerCase()))) break;
+        below.push(l);
+      }
+      if ((after + below.join(" ")).trim().length >= 3) done.add(t.label);
+    } else if (t.words.test(notes)) done.add(t.label);
+  }
+  return done;
+}
+
+/** Headings nobody wrote anything under are dropped before Vera reads the notes. */
+function cleanNotes(notes: string) {
+  const lines = notes.split("\n");
+  const isHeading = (l: string) => TOPICS.some((t) => l.trim().toLowerCase() === headingOf(t.label).toLowerCase());
+  const startsPart = (l: string) => TOPICS.some((t) => l.trim().toLowerCase().startsWith(headingOf(t.label).toLowerCase()));
+  const out: string[] = [];
+  lines.forEach((l, i) => {
+    if (isHeading(l)) {
+      const rest = [];
+      for (const x of lines.slice(i + 1)) {
+        if (startsPart(x)) break;
+        rest.push(x);
+      }
+      if (!rest.join("").trim()) return;
+    }
+    out.push(l);
+  });
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+const field =
+  "h-12 w-full rounded-xl border border-line bg-white px-4 text-base outline-none transition placeholder:text-muted/60 focus:border-foreground focus:ring-2 focus:ring-foreground/10";
+
+// Start: one screen. Name the project, drop your screens, paste what you know. Vera does the rest.
+export default function Start() {
   const router = useRouter();
-  const [values, setValues] = useState<Values>({ name: "", role: "", timeframe: "" });
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("");
+  const [timeframe, setTimeframe] = useState("");
+  const [screens, setScreens] = useState<Screen[]>([]);
+  const [notes, setNotes] = useState("");
+  const [links, setLinks] = useState<string[]>([]);
+  const [link, setLink] = useState("");
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [structure, setStructure] = useState<StructureKey>("classic");
-  const [method, setMethod] = useState<MethodKey>("four");
-  const [custom, setCustom] = useState<string[]>(["", "", ""]);
-  const customPhases: Phase[] = custom
-    .map((label) => label.trim())
-    .filter(Boolean)
-    .map((label, i) => ({ key: `p${i + 1}`, label, hint: "" }));
-  const phases: Phase[] =
-    method === "custom" ? customPhases : METHODS.find((m) => m.key === method)!.phases;
-  const processReady = structure !== "process" || phases.length >= 2;
-  const complete = fields.every((f) => values[f.key].trim().length > 0) && processReady;
+  const fileInput = useRef<HTMLInputElement>(null);
+  const notesBox = useRef<HTMLTextAreaElement>(null);
+  const done = covered(notes);
 
-  async function submit(e: React.FormEvent) {
+  // Add a part's heading at the end of the notes, and put the cursor under it
+  function addTopic(label: string) {
+    const lines = notes.split("\n");
+    const at = lines.findIndex((l) => l.trim().toLowerCase().startsWith(headingOf(label).toLowerCase()));
+    const box = notesBox.current;
+    if (at >= 0) {
+      // Already there: put the cursor on the line under the heading
+      const below = lines.slice(0, at + 1).join("\n").length + 1;
+      const place = () => {
+        box?.focus();
+        box?.setSelectionRange(below, below);
+      };
+      if (at === lines.length - 1) flushSync(() => setNotes(`${notes}\n`));
+      place();
+      return;
+    }
+    const base = notes.replace(/\s+$/, "");
+    const next = `${base}${base ? "\n\n" : ""}${headingOf(label)}\n`;
+    flushSync(() => setNotes(next));
+    box?.focus();
+    box?.setSelectionRange(next.length, next.length);
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
+  function useOutline() {
+    const next = TOPICS.map((t) => `${headingOf(t.label)}\n\n`).join("\n");
+    flushSync(() => setNotes(next));
+    const box = notesBox.current;
+    const pos = headingOf(TOPICS[0].label).length + 1; // the empty line under the first heading
+    box?.focus();
+    box?.setSelectionRange(pos, pos);
+    if (box) box.scrollTop = 0;
+  }
+
+  // Free the preview images when leaving the page
+  const urls = useRef<string[]>([]);
+  useEffect(() => () => urls.current.forEach(URL.revokeObjectURL), []);
+
+  const hasWork = screens.length > 0 || links.length > 0 || cleanNotes(notes).length >= 20;
+  const ready = name.trim().length > 0 && hasWork;
+
+  function addFiles(files: FileList | File[]) {
+    const found: string[] = [];
+    const added: Screen[] = [];
+    let room = MAX_ITEMS - screens.length;
+    for (const file of Array.from(files)) {
+      const pdf = file.type === PDF_TYPE;
+      if (!pdf && !IMAGE_TYPES.includes(file.type)) found.push(`${file.name}: only PNG, JPG and PDF for now`);
+      else if (!pdf && file.size > MAX_IMAGE_BYTES) found.push(`${file.name}: images can be up to 5 MB`);
+      else if (pdf && file.size > MAX_PDF_BYTES) found.push(`${file.name}: PDFs can be up to 20 MB`);
+      else if (room <= 0) found.push(`${file.name}: ${MAX_ITEMS} files is the limit`);
+      else {
+        room -= 1;
+        const url = pdf ? "" : URL.createObjectURL(file);
+        if (url) urls.current.push(url);
+        added.push({ id: crypto.randomUUID(), file, url, pdf });
+      }
+    }
+    setProblems(found);
+    setScreens((list) => [...list, ...added]);
+  }
+
+  function addLink() {
+    const url = tidyLink(link);
+    if (!url) return setLinkProblem("That doesn’t look like a web address.");
+    if (links.includes(url)) return setLinkProblem("You’ve added that link already.");
+    if (links.length >= MAX_LINKS) return setLinkProblem(`${MAX_LINKS} links is the limit.`);
+    setLinks((list) => [...list, url]);
+    setLink("");
+    setLinkProblem(null);
+  }
+
+  async function start(e: React.FormEvent) {
     e.preventDefault();
-    if (!complete || saving) return;
+    if (!ready || saving) return;
     setSaving(true);
-    const project = await createProject({ ...values, structure, method, phases });
+    const project = await createProject({
+      name,
+      role,
+      timeframe,
+      structure: "process",
+      method: "four",
+      phases: METHODS[0].phases,
+      flow: "read",
+    });
+    for (const s of screens) {
+      await addMaterial({
+        projectId: project.id,
+        type: s.pdf ? "pdf" : "image",
+        name: s.file.name.replace(/\.[^.]+$/, ""),
+        caption: "",
+        file: s.file,
+      });
+    }
+    for (const url of links) {
+      await addMaterial({ projectId: project.id, type: "link", name: hostOf(url), caption: "", url });
+    }
+    const text = cleanNotes(notes);
+    if (text) {
+      await addMaterial({ projectId: project.id, type: "text", name: "Notes", caption: "", text });
+    }
     router.push(`/project/${project.id}`);
   }
 
@@ -64,204 +200,296 @@ export default function NewProject() {
         </Link>
       </AppHeader>
 
-      <main className="mx-auto w-full max-w-xl flex-1 px-6 py-16">
-        <p className="text-sm font-medium text-muted">New story</p>
-        <Title className="mt-2" quiet="are you telling?">Which story</Title>
-        <p className="mt-3 text-base leading-relaxed text-muted">
-          The project behind it, and the shape you want the story to take.
+      <main className="mx-auto w-full max-w-2xl flex-1 px-6 pb-24 pt-14">
+        <p className="text-sm font-medium text-muted">New case study</p>
+        <Title className="mt-2" quiet="Vera tells the story.">Drop your work.</Title>
+        <p className="mt-4 max-w-lg text-base leading-relaxed text-muted">
+          Give Vera your files, links and notes. It reads everything, writes the case study, designs the page,
+          and asks you only about what’s missing.
         </p>
 
-        <form onSubmit={submit} className="card mt-10 space-y-7 p-6 sm:p-8">
-          {fields.map((f, i) => (
-            <div key={f.key}>
-              <label htmlFor={f.key} className="block text-[15px] font-semibold">
-                {f.label}
+        <form onSubmit={start} className="card mt-10 p-6 sm:p-8">
+          {/* Project */}
+          <label htmlFor="name" className="block text-[15px] font-semibold">
+            Project name
+          </label>
+          <input
+            id="name"
+            autoFocus
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Booking app redesign"
+            className={`${field} mt-2.5 h-14 text-lg`}
+          />
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="role" className="block text-sm text-muted">
+                Your role <span className="text-quiet">· optional</span>
               </label>
-              <p id={`${f.key}-hint`} className="mt-1 text-sm text-muted">
-                {f.hint}
-              </p>
               <input
-                id={f.key}
-                name={f.key}
-                required
-                autoFocus={i === 0}
-                aria-describedby={`${f.key}-hint`}
-                value={values[f.key]}
-                placeholder={f.placeholder}
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-                className="mt-3 h-12 w-full rounded-xl border border-line bg-white px-4 text-base outline-none transition placeholder:text-muted/60 focus:border-foreground focus:ring-2 focus:ring-foreground/10"
+                id="role"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                placeholder="UX designer"
+                className={`${field} mt-1.5`}
               />
             </div>
-          ))}
-
-          {/* Story structure */}
-          <fieldset>
-            <legend className="block text-[15px] font-semibold">Story structure</legend>
-            <p className="mt-1 text-sm text-muted">
-              The chapters of your story. Vera’s interview walks you through each one.
-            </p>
-            <div className="mt-3 space-y-2.5">
-              {STRUCTURES.map((st) => {
-                const on = st.key === structure;
-                return (
-                  <label
-                    key={st.key}
-                    className={`flex cursor-pointer gap-3.5 rounded-2xl border p-4 transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand ${
-                      on ? "border-foreground bg-white ring-1 ring-foreground" : "border-line bg-white hover:border-foreground/30"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="structure"
-                      value={st.key}
-                      checked={on}
-                      onChange={() => setStructure(st.key)}
-                      className="sr-only"
-                    />
-                    <span
-                      aria-hidden
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-                        on ? "border-foreground" : "border-line"
-                      }`}
-                    >
-                      {on && <span className="h-2.5 w-2.5 rounded-full bg-foreground" />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-                        <span className="text-[16px] font-semibold">{st.label}</span>
-                        <span className="text-xs text-muted">
-                          {st.sections.length} sections · ~{st.key === "process" ? questionPlan(st.key, phases).length : st.length} questions
-                        </span>
-                      </span>
-                      <span className="mt-0.5 block text-sm text-muted">
-                        {st.hint} Best for {st.best.toLowerCase()}.
-                      </span>
-                      <span className="mt-2.5 flex flex-wrap gap-1.5" aria-label={`Sections: ${st.sections.map(sectionLabel).join(", ")}`}>
-                        {st.sections.map((k, i) => (
-                          <span key={k} className="rounded-full bg-surface px-2.5 py-0.5 text-xs text-foreground/80">
-                            <span className="text-muted">{String(i + 1).padStart(2, "0")}</span> {sectionLabel(k)}
-                          </span>
-                        ))}
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
+            <div>
+              <label htmlFor="timeframe" className="block text-sm text-muted">
+                When <span className="text-quiet">· optional</span>
+              </label>
+              <input
+                id="timeframe"
+                value={timeframe}
+                onChange={(e) => setTimeframe(e.target.value)}
+                placeholder="Oct – Dec 2026"
+                className={`${field} mt-1.5`}
+              />
             </div>
-          </fieldset>
+          </div>
 
-          {/* Which design process: decides the phases inside the Design process section */}
-          {structure === "process" && (
-            <ProcessPicker method={method} setMethod={setMethod} custom={custom} setCustom={setCustom} />
+          {/* Screens */}
+          <p className="mt-9 text-[15px] font-semibold">Your files</p>
+          <p className="mt-1 text-sm text-muted">
+            Screens, research reports, slides as PDF. Vera reads everything, and turns your screens into mockups exactly as
+            you made them.
+          </p>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              addFiles(e.dataTransfer.files);
+            }}
+            className={`mt-3 rounded-2xl border-2 border-dashed transition ${
+              dragging ? "border-foreground bg-surface" : "border-line bg-canvas/60"
+            }`}
+          >
+            {screens.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className={`flex w-full flex-col items-center justify-center rounded-2xl px-6 py-12 text-center ${focusRing}`}
+              >
+                <span aria-hidden className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-soft">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 16V4M6 10l6-6 6 6M4 20h16" />
+                  </svg>
+                </span>
+                <span className="text-base font-semibold">Drop files here, or click to choose</span>
+                <span className="mt-1 text-sm text-muted">PNG or JPG up to 5 MB · PDF up to 20 MB</span>
+              </button>
+            ) : (
+              <div className="p-3">
+                <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4" aria-label="Files added">
+                  {screens.map((s) => (
+                    <li key={s.id} className="group relative aspect-[3/4] overflow-hidden rounded-xl border border-line bg-white">
+                      {s.pdf ? (
+                        <div className="flex h-full flex-col justify-between bg-surface p-3">
+                          <span className="w-fit rounded-md bg-brand px-1.5 py-0.5 text-[11px] font-semibold text-white">PDF</span>
+                          <span className="line-clamp-3 break-words text-xs font-medium leading-snug">
+                            {s.file.name.replace(/\.pdf$/i, "")}
+                          </span>
+                        </div>
+                      ) : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={s.url} alt={s.file.name} className="h-full w-full object-cover object-top" />
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${s.file.name}`}
+                        onClick={() => setScreens((list) => list.filter((x) => x.id !== s.id))}
+                        className={`absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-foreground/80 text-sm text-white opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 ${focusRing}`}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                  {screens.length < MAX_ITEMS && (
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => fileInput.current?.click()}
+                        className={`flex aspect-[3/4] w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-line bg-white text-sm text-muted transition hover:border-foreground/40 hover:text-foreground ${focusRing}`}
+                      >
+                        <span aria-hidden className="text-xl leading-none">+</span>
+                        Add more
+                      </button>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
+            <input
+              ref={fileInput}
+              type="file"
+              accept={[...IMAGE_TYPES, PDF_TYPE].join(",")}
+              multiple
+              hidden
+              onChange={(e) => {
+                if (e.target.files) addFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </div>
+          {problems.length > 0 && (
+            <ul className="mt-3 rounded-xl bg-accent-soft px-4 py-3 text-sm" role="alert">
+              {problems.map((p) => (
+                <li key={p}>Not added: {p}</li>
+              ))}
+            </ul>
           )}
 
-          <div className="flex items-center gap-4 pt-4">
-            <button type="submit" className={btnPrimary} disabled={!complete || saving}>
-              {saving ? "Starting…" : "Start the story"}
-            </button>
-            {!complete && (
-              <p className="text-sm text-muted">
-                {processReady ? "Fill in all three to continue" : "Name at least two phases to continue"}
-              </p>
-            )}
-          </div>
-        </form>
-      </main>
-    </>
-  );
-}
-
-/* "Which design process did you follow?" Each one is a ready-made set of phases. */
-function ProcessPicker({
-  method,
-  setMethod,
-  custom,
-  setCustom,
-}: {
-  method: MethodKey;
-  setMethod: (m: MethodKey) => void;
-  custom: string[];
-  setCustom: (c: string[]) => void;
-}) {
-  const field =
-    "h-11 w-full rounded-xl border border-line bg-white px-4 text-base outline-none transition placeholder:text-muted/60 focus:border-foreground focus:ring-2 focus:ring-foreground/10";
-  return (
-    <fieldset>
-      <legend className="block text-[15px] font-semibold">Which design process did you follow?</legend>
-      <p className="mt-1 text-sm text-muted">
-        Its phases become your Design process. Skip any you didn’t do; they won’t show.
-      </p>
-      <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-        {METHODS.map((m) => {
-          const on = m.key === method;
-          return (
-            <label
-              key={m.key}
-              className={`flex cursor-pointer flex-col rounded-2xl border bg-white p-4 transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand ${
-                on ? "border-foreground ring-1 ring-foreground" : "border-line hover:border-foreground/30"
-              }`}
-            >
-              <input
-                type="radio"
-                name="method"
-                value={m.key}
-                checked={on}
-                onChange={() => setMethod(m.key)}
-                className="sr-only"
-              />
-              <span className="text-[15px] font-semibold">{m.label}</span>
-              <span className="mt-0.5 text-sm text-muted">{m.hint}</span>
-              {m.phases.length > 0 && (
-                <span className="mt-3 flex flex-wrap items-center gap-1 text-xs text-foreground/80">
-                  {m.phases.map((p, i) => (
-                    <span key={p.key} className="flex items-center gap-1">
-                      {i > 0 && <span aria-hidden className="text-quiet">→</span>}
-                      <span className="rounded-full bg-surface px-2 py-0.5">{p.label}</span>
-                    </span>
-                  ))}
-                </span>
-              )}
-            </label>
-          );
-        })}
-      </div>
-
-      {method === "custom" && (
-        <div className="mt-4 space-y-2.5 rounded-2xl border border-line bg-white p-4">
-          <p className="text-sm text-muted">Your phases, in order (2 to 6)</p>
-          {custom.map((value, i) => (
-            <div key={i} className="flex items-center gap-2.5">
-              <span className="w-6 shrink-0 text-sm text-muted">{String(i + 1).padStart(2, "0")}</span>
-              <input
-                aria-label={`Phase ${i + 1}`}
-                value={value}
-                placeholder={["Discover", "Explore", "Build", "Launch", "Learn", "Grow"][i]}
-                onChange={(e) => setCustom(custom.map((c, j) => (j === i ? e.target.value : c)))}
-                className={field}
-              />
-              {custom.length > 2 && (
-                <button
-                  type="button"
-                  aria-label={`Remove phase ${i + 1}`}
-                  onClick={() => setCustom(custom.filter((_, j) => j !== i))}
-                  className="h-9 w-9 shrink-0 rounded-full text-muted transition hover:bg-surface hover:text-foreground"
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          ))}
-          {custom.length < 6 && (
+          {/* Links */}
+          <label htmlFor="link" className="mt-9 block text-[15px] font-semibold">
+            Links <span className="font-normal text-quiet">· optional</span>
+          </label>
+          <p id="link-hint" className="mt-1 text-sm text-muted">
+            Your Framer or Behance page, a Google Doc, a live site. Make sure they’re public.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <input
+              id="link"
+              type="url"
+              inputMode="url"
+              aria-describedby="link-hint"
+              value={link}
+              onChange={(e) => {
+                setLink(e.target.value);
+                setLinkProblem(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addLink();
+                }
+              }}
+              placeholder="mostafizur.framer.website/works/text-bridge"
+              className={field}
+            />
             <button
               type="button"
-              onClick={() => setCustom([...custom, ""])}
-              className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
+              onClick={addLink}
+              disabled={!link.trim()}
+              className="inline-flex h-12 shrink-0 items-center rounded-xl bg-foreground px-5 text-[15px] font-medium text-white transition hover:bg-black disabled:cursor-not-allowed disabled:bg-line disabled:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
-              + Add a phase
+              Add
+            </button>
+          </div>
+          {linkProblem && (
+            <p role="alert" className="mt-2 text-sm text-foreground">
+              {linkProblem}
+            </p>
+          )}
+          {links.length > 0 && (
+            <ul className="mt-3 space-y-2" aria-label="Links added">
+              {links.map((url) => (
+                <li key={url} className="flex items-center gap-3 rounded-xl border border-line bg-white py-2 pl-3 pr-1.5">
+                  <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+                      <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+                    </svg>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{hostOf(url)}</span>
+                    <span className="block truncate text-xs text-muted">{url.replace(/^https?:\/\//, "")}</span>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${url}`}
+                    onClick={() => setLinks((list) => list.filter((x) => x !== url))}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-foreground ${focusRing}`}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* Notes, with the parts of a strong case study as a guide */}
+          <div className="mt-9 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <label htmlFor="notes" className="text-[15px] font-semibold">
+              What should Vera know?
+            </label>
+            <p className="text-sm text-muted" aria-live="polite">
+              {done.size} of {TOPICS.length} parts covered
+            </p>
+          </div>
+          <p id="notes-hint" className="mt-1 text-sm text-muted">
+            Write it rough, in any order. Add the parts below to guide yourself. The more you cover, the fewer
+            questions Vera asks later.
+          </p>
+
+          <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Parts of a case study">
+            {TOPICS.map((t) => {
+              const on = done.has(t.label);
+              return (
+                <button
+                  key={t.label}
+                  type="button"
+                  title={t.hint}
+                  onClick={() => addTopic(t.label)}
+                  className={`inline-flex h-8 items-center gap-1 rounded-full border px-3 text-[13px] transition ${focusRing} ${
+                    on
+                      ? "border-moss/30 bg-moss-soft text-moss"
+                      : "border-line bg-white text-foreground hover:border-foreground/40"
+                  }`}
+                >
+                  <span aria-hidden className="w-3 text-center">{on ? "✓" : "+"}</span>
+                  {t.label}
+                  <span className="sr-only">{on ? " (covered)" : ` (add heading: ${t.hint})`}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <textarea
+            id="notes"
+            ref={notesBox}
+            aria-describedby="notes-hint"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={notes.split("\n").length > 8 ? 14 : 7}
+            placeholder={"Problem:\nStudents kept giving up on planning a semester abroad.\n\nResearch:\nI interviewed 8 students and mapped where they dropped off…"}
+            className="mt-3 w-full resize-y rounded-xl border border-line bg-white px-4 py-3 text-base leading-relaxed outline-none transition placeholder:text-muted/60 focus:border-foreground focus:ring-2 focus:ring-foreground/10"
+          />
+          {!notes.trim() && (
+            <button
+              type="button"
+              onClick={useOutline}
+              className={`mt-2 rounded text-sm font-medium text-foreground underline underline-offset-4 decoration-line hover:decoration-foreground ${focusRing}`}
+            >
+              Use the full outline
             </button>
           )}
-        </div>
-      )}
-    </fieldset>
+
+          {/* Go */}
+          <div className="mt-9 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-7">
+            <button type="submit" className={btnPrimary} disabled={!ready || saving}>
+              <span aria-hidden>✦</span> {saving ? "Starting…" : "Write my case study"}
+            </button>
+            <p className="text-sm text-muted">
+              {!name.trim()
+                ? "Give your project a name"
+                : !hasWork
+                  ? "Add a file, a link or a few lines of notes"
+                  : "A minute or two. Nothing gets invented."}
+            </p>
+          </div>
+        </form>
+
+        <p className="mt-6 flex items-center justify-center gap-2 text-sm text-muted">
+          <span aria-hidden className="flex h-5 w-5 items-center justify-center rounded-full bg-moss-soft text-[11px] text-moss">✓</span>
+          Vera only uses what you give it. Every line can show where it came from.
+        </p>
+      </main>
+    </>
   );
 }

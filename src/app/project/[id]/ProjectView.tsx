@@ -11,6 +11,7 @@ import DraftStep from "./DraftStep";
 import ExportStep from "./ExportStep";
 import InterviewStep from "./InterviewStep";
 import UploadStep from "./UploadStep";
+import ReadStep from "./ReadStep";
 
 export default function ProjectView() {
   const { id } = useParams<{ id: string }>();
@@ -38,6 +39,20 @@ export default function ProjectView() {
           <Link href="/" className={`${btnPrimary} mt-8`}>
             Back to your projects
           </Link>
+        </main>
+      </>
+    );
+  }
+
+  // Started on the one-screen Start: Vera reads the work first, on its own screen
+  if (project.flow === "read" && project.step === "upload") {
+    return (
+      <>
+        <AppHeader wide>
+          <p className="truncate text-sm text-muted">{project.name}</p>
+        </AppHeader>
+        <main className="mx-auto w-full max-w-[1200px] flex-1 px-6 py-14">
+          <ReadStep project={project} onContinue={() => goTo("interview")} />
         </main>
       </>
     );

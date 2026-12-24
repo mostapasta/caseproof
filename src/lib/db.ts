@@ -2,6 +2,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { Answer, Material, Project } from "./types";
 import type { Draft } from "./draft";
+import type { Analysis } from "./analysis";
 
 interface CaseProofDB extends DBSchema {
   projects: {
@@ -23,13 +24,17 @@ interface CaseProofDB extends DBSchema {
     key: string; // one draft per project, keyed by projectId
     value: Draft;
   };
+  analyses: {
+    key: string; // what Vera found in the project's work, keyed by projectId
+    value: Analysis;
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<CaseProofDB>> | null = null;
 
 function db() {
   if (!dbPromise) {
-    dbPromise = openDB<CaseProofDB>("caseproof", 4, {
+    dbPromise = openDB<CaseProofDB>("caseproof", 5, {
       upgrade(database, oldVersion) {
         if (oldVersion < 1) {
           const projects = database.createObjectStore("projects", { keyPath: "id" });
@@ -45,6 +50,9 @@ function db() {
         }
         if (oldVersion < 4) {
           database.createObjectStore("drafts", { keyPath: "projectId" });
+        }
+        if (oldVersion < 5) {
+          database.createObjectStore("analyses", { keyPath: "projectId" });
         }
       },
     });
@@ -64,7 +72,7 @@ export async function getProject(id: string): Promise<Project | undefined> {
 }
 
 export async function createProject(
-  input: Pick<Project, "name" | "role" | "timeframe" | "structure" | "method" | "phases">,
+  input: Pick<Project, "name" | "role" | "timeframe" | "structure" | "method" | "phases" | "flow">,
 ): Promise<Project> {
   const now = Date.now();
   const project: Project = {
@@ -75,6 +83,7 @@ export async function createProject(
     structure: input.structure ?? "classic",
     ...(input.structure === "process" ? { method: input.method, phases: input.phases } : {}),
     step: "upload",
+    flow: input.flow,
     createdAt: now,
     updatedAt: now,
   };
@@ -101,13 +110,14 @@ export async function touchProject(id: string) {
 
 export async function deleteProject(id: string): Promise<void> {
   const database = await db();
-  const tx = database.transaction(["projects", "materials", "answers", "drafts"], "readwrite");
+  const tx = database.transaction(["projects", "materials", "answers", "drafts", "analyses"], "readwrite");
   const materialKeys = await tx.objectStore("materials").index("by-project").getAllKeys(id);
   const answerKeys = await tx.objectStore("answers").index("by-project").getAllKeys(id);
   await Promise.all([
     ...materialKeys.map((k) => tx.objectStore("materials").delete(k)),
     ...answerKeys.map((k) => tx.objectStore("answers").delete(k)),
     tx.objectStore("drafts").delete(id),
+    tx.objectStore("analyses").delete(id),
     tx.objectStore("projects").delete(id),
   ]);
   await tx.done;
@@ -193,5 +203,17 @@ export async function saveDraft(draft: Draft): Promise<Draft> {
   const next = { ...draft, updatedAt: Date.now() };
   await (await db()).put("drafts", next);
   await touchProject(draft.projectId);
+  return next;
+}
+
+/* ---------- What Vera found ---------- */
+
+export async function getAnalysis(projectId: string): Promise<Analysis | undefined> {
+  return (await db()).get("analyses", projectId);
+}
+
+export async function saveAnalysis(analysis: Analysis): Promise<Analysis> {
+  const next = { ...analysis, updatedAt: Date.now() };
+  await (await db()).put("analyses", next);
   return next;
 }

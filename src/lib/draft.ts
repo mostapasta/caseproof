@@ -64,7 +64,7 @@ export type SourcePayload = {
     materialId: string | null;
     phase?: string;
   }[];
-  materials: { id: string; type: "image" | "text"; name: string; caption: string; text?: string }[];
+  materials: { id: string; type: "image" | "pdf" | "link" | "text"; name: string; caption: string; text?: string }[];
 };
 
 export type ProjectPayload = { name: string; role: string; timeframe: string; structure?: string; phases?: Phase[] };

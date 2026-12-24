@@ -10,7 +10,7 @@ export type InterviewInput = {
   project: { name: string; role: string; timeframe: string };
   structure?: string; // the story structure the designer chose
   phases?: Phase[]; // Design process: the phases of the process they followed
-  materials: { id: string; type: "image" | "text"; name: string; caption: string; text?: string }[];
+  materials: { id: string; type: "image" | "pdf" | "link" | "text"; name: string; caption: string; text?: string }[];
   answers: { question: string; section: SectionKey; phase?: string; answer: string; skipped: boolean }[];
   // "Answer more" from the draft: ask about this one gap
   focus?: { section: string; label?: string; claim: string | null; reason: string };
