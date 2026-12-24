@@ -42,6 +42,7 @@ export type Answer = {
   projectId: string;
   question: string;
   section: string;
+  phase?: string; // which phase of the Design process this question is about
   materialId: string | null;
   options: string[]; // suggested kinds of answers the designer can pick
   picked: string[]; // the options they picked

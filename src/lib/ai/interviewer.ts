@@ -2,7 +2,7 @@
 // Reads the project and the designer's material, and asks the next single question.
 // Runs on the server only, so the API key never reaches the browser.
 import Anthropic from "@anthropic-ai/sdk";
-import { beatOf, guideOf, SECTION_DEFS, sectionLabel, structureOf, type SectionKey } from "@/lib/sections";
+import { beatOf, guideOf, PHASE_KEYS, phaseLabel, SECTION_DEFS, sectionLabel, structureOf, type SectionKey } from "@/lib/sections";
 
 export const INTERVIEW_MODEL = "claude-haiku-5-5";
 
@@ -10,7 +10,7 @@ export type InterviewInput = {
   project: { name: string; role: string; timeframe: string };
   structure?: string; // the story structure the designer chose
   materials: { id: string; type: "image" | "text"; name: string; caption: string; text?: string }[];
-  answers: { question: string; section: SectionKey; answer: string; skipped: boolean }[];
+  answers: { question: string; section: SectionKey; phase?: string; answer: string; skipped: boolean }[];
   // "Answer more" from the draft: ask about this one gap
   focus?: { section: string; label?: string; claim: string | null; reason: string };
 };
@@ -18,6 +18,7 @@ export type InterviewInput = {
 export type NextQuestion = {
   question: string;
   section: SectionKey;
+  phase: string | null; // Design process only: which of its four phases
   materialId: string | null;
   options: string[];
 };
@@ -37,6 +38,7 @@ How to ask:
 - Stay true: ask what they actually did, saw, heard or decided. Never suggest results, numbers, quotes, feelings or decisions they haven't told you.
 - When a material item is relevant, ask about it specifically ("This screenshot – what was happening when you made it?") and return its id as materialId. Only use ids from the material list. Otherwise return null.
 - Never repeat a question. If an answer was skipped, don't ask the same thing again.
+- The "designprocess" section has four phases: research (Research & Discovery), define (Define & Ideate), design (Design & Prototyping), testing (Testing & Validation). Ask about one phase at a time, in that order, and return it as "phase". If the designer skips a phase, they didn't do it: move on. For every other section, phase is "none".
 - Address the designer as "you", warmly and directly.
 
 Answer options:
@@ -52,9 +54,10 @@ const schemaFor = (structure?: string) => ({
     question: { type: "string" },
     section: { type: "string", enum: structureOf(structure).sections },
     materialId: { type: ["string", "null"] },
+    phase: { type: "string", enum: [...PHASE_KEYS, "none"] },
     options: { type: "array", items: { type: "string" } },
   },
-  required: ["question", "section", "materialId", "options"],
+  required: ["question", "section", "materialId", "phase", "options"],
   additionalProperties: false,
 });
 
@@ -70,7 +73,7 @@ function describe(input: InterviewInput) {
     ? input.answers
         .map(
           (a, i) =>
-            `${i + 1}. [${sectionLabel(a.section)}] Q: ${a.question}\n   A: ${a.skipped ? "(skipped – the designer doesn't know)" : a.answer}`,
+            `${i + 1}. [${sectionLabel(a.section)}${a.phase ? ` › ${phaseLabel(a.phase)}` : ""}] Q: ${a.question}\n   A: ${a.skipped ? "(skipped – the designer doesn't know)" : a.answer}`,
         )
         .join("\n")
     : "None yet.";
@@ -116,6 +119,7 @@ export async function askNextQuestion(input: InterviewInput): Promise<NextQuesti
       input.focus?.section ??
       (structureOf(input.structure).sections.includes(parsed.section) ? parsed.section : structureOf(input.structure).sections[0]),
     materialId: parsed.materialId && known.has(parsed.materialId) ? parsed.materialId : null,
+    phase: parsed.phase && parsed.phase !== "none" ? parsed.phase : null,
     options: (parsed.options ?? [])
       .map((o) => o.trim())
       .filter(Boolean)
@@ -138,6 +142,7 @@ function practiceQuestion(input: InterviewInput): NextQuestion {
         ? `Tell me more about this: “${input.focus.claim}”. What happened, and what do you have that shows it?`
         : `Tell me about the ${label} part of your story. What actually happened?`,
       section: input.focus.section,
+      phase: null,
       materialId: null,
       options: SECTION_DEFS[input.focus.section]?.practice[0]?.options ?? [
         "Something I did",
@@ -155,6 +160,7 @@ function practiceQuestion(input: InterviewInput): NextQuestion {
   return {
     question: next.question,
     section: next.section,
+    phase: next.phase ?? null,
     materialId: material?.id ?? null,
     options: next.options,
   };

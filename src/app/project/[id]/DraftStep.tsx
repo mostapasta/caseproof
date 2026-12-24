@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "@/components/ui";
 import { addAnswer, getDraft, listAnswers, listMaterials, saveAnswer, saveDraft } from "@/lib/db";
 import { labelFor, labelsOf, visibleSections, type Draft, type Flag, type Sentence, type SourcePayload, type SourceRef } from "@/lib/draft";
-import { isBuiltIn } from "@/lib/sections";
+import { isBuiltIn, kindOf, PHASES } from "@/lib/sections";
 import type { Answer, Material, Project } from "@/lib/types";
 
 // Screen C · Draft editor with evidence check.
@@ -209,6 +209,66 @@ export default function DraftStep({
     setTimeout(() => setGlow((g) => (g === target ? null : g)), 2000);
   }
 
+  const renderSentence = (s: Sentence) => (
+    <SentenceBlock
+      key={s.id}
+      sentence={s}
+      section={section}
+      sectionName={label(section)}
+      flag={openFlags.find((f) =>
+        s.placeholder ? f.section === section && f.kind === "empty" : f.sentenceId === s.id,
+      )}
+      glow={glow === s.id}
+      active={active?.sentenceId === s.id ? active.tool : null}
+      onTool={(tool) => setActive(tool ? { sentenceId: s.id, tool } : null)}
+      labels={labels}
+      peekRef={peek?.sentenceId === s.id ? peek.ref : null}
+      onChip={(ref) =>
+        setPeek((cur) => (cur?.sentenceId === s.id && cur.ref === ref ? null : { sentenceId: s.id, ref }))
+      }
+      answers={answers}
+      materials={materials}
+      project={project}
+      busy={checking !== null}
+      onSave={(text, sources) =>
+        applySection(
+          section,
+          sentences.map((x) => (x.id === s.id ? { ...x, text, sources, placeholder: undefined } : x)),
+          { recheck: true },
+        )
+      }
+      onRemove={() => applySection(section, sentences.filter((x) => x.id !== s.id))}
+      onAnswered={async (answer) => {
+        // The new answer becomes evidence
+        const all = [...answers, answer];
+        setAnswers(all);
+        const sources = toPayload(all, materials);
+        if (s.placeholder && !isBuiltIn(section)) {
+          // A section the designer added: the answer itself becomes its first sentence
+          await applySection(section, [{ id: crypto.randomUUID(), text: answer.text, sources: [`answer:${answer.id}`] }], {
+            recheck: true,
+            sources,
+          });
+        } else if (s.placeholder) {
+          // Empty section: write just this section from the answers
+          setChecking(section);
+          try {
+            const data = await post("/api/draft", { project: projectInfo(project), sources, section });
+            await applySection(section, data.sections[section], { flags: data.flags });
+          } catch (e) {
+            setError(message(e));
+            setChecking(null);
+          }
+        } else {
+          const updated = sentences.map((x) =>
+            x.id === s.id ? { ...x, sources: [...x.sources, `answer:${answer.id}` as SourceRef] } : x,
+          );
+          await applySection(section, updated, { recheck: true, sources });
+        }
+      }}
+    />
+  );
+
   return (
     <section>
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -279,77 +339,63 @@ export default function DraftStep({
           </div>
 
           <div className={`mt-6 space-y-3 ${checking === section ? "opacity-60" : ""}`}>
-            {sentences.map((s) => (
-              <SentenceBlock
-                key={s.id}
-                sentence={s}
-                section={section}
-                sectionName={label(section)}
-                flag={openFlags.find((f) =>
-                  s.placeholder ? f.section === section && f.kind === "empty" : f.sentenceId === s.id,
-                )}
-                glow={glow === s.id}
-                active={active?.sentenceId === s.id ? active.tool : null}
-                onTool={(tool) => setActive(tool ? { sentenceId: s.id, tool } : null)}
-                labels={labels}
-                peekRef={peek?.sentenceId === s.id ? peek.ref : null}
-                onChip={(ref) =>
-                  setPeek((cur) => (cur?.sentenceId === s.id && cur.ref === ref ? null : { sentenceId: s.id, ref }))
-                }
-                answers={answers}
-                materials={materials}
-                project={project}
-                busy={checking !== null}
-                onSave={(text, sources) =>
-                  applySection(
-                    section,
-                    sentences.map((x) => (x.id === s.id ? { ...x, text, sources, placeholder: undefined } : x)),
-                    { recheck: true },
-                  )
-                }
-                onRemove={() => applySection(section, sentences.filter((x) => x.id !== s.id))}
-                onAnswered={async (answer) => {
-                  // The new answer becomes evidence
-                  const all = [...answers, answer];
-                  setAnswers(all);
-                  const sources = toPayload(all, materials);
-                  if (s.placeholder && !isBuiltIn(section)) {
-                    // A section the designer added: the answer itself becomes its first sentence
-                    await applySection(section, [{ id: crypto.randomUUID(), text: answer.text, sources: [`answer:${answer.id}`] }], {
-                      recheck: true,
-                      sources,
-                    });
-                  } else if (s.placeholder) {
-                    // Empty section: write just this section from the answers
-                    setChecking(section);
-                    try {
-                      const data = await post("/api/draft", { project: projectInfo(project), sources, section });
-                      await applySection(section, data.sections[section], { flags: data.flags });
-                    } catch (e) {
-                      setError(message(e));
-                      setChecking(null);
-                    }
-                  } else {
-                    const updated = sentences.map((x) =>
-                      x.id === s.id ? { ...x, sources: [...x.sources, `answer:${answer.id}` as SourceRef] } : x,
-                    );
-                    await applySection(section, updated, { recheck: true, sources });
-                  }
-                }}
-              />
-            ))}
+            {kindOf(section) === "phases" && !sentences.every((x) => x.placeholder) ? (
+              <>
+                {sentences.filter((x) => !x.phase).map(renderSentence)}
+                {/* The Design process, phase by phase. A phase you didn't do simply stays empty. */}
+                {PHASES.map((ph, n) => {
+                  const inPhase = sentences.filter((x) => x.phase === ph.key);
+                  return (
+                    <div key={ph.key} className="rounded-2xl border border-line p-4">
+                      <div className="flex items-baseline gap-3">
+                        <span className="font-display text-sm text-quiet tabular-nums" style={{ fontFamily: "var(--font-display)" }}>
+                          {String(n + 1).padStart(2, "0")}
+                        </span>
+                        <div>
+                          <h3 className="text-[16px]">{ph.label}</h3>
+                          <p className="text-xs text-muted">{ph.hint}</p>
+                        </div>
+                      </div>
+                      <div className="mt-3 space-y-2">
+                        {inPhase.map(renderSentence)}
+                        {inPhase.length === 0 && (
+                          <p className="px-1 text-sm text-quiet">Not in your story. Fine if you didn’t do this.</p>
+                        )}
+                      </div>
+                      <AddSentence
+                        key={`${section}-${ph.key}`}
+                        label={`Add to ${ph.label}`}
+                        disabled={checking !== null}
+                        labels={labels}
+                        answers={answers}
+                        materials={materials}
+                        onAdd={(text, sources) =>
+                          applySection(section, [...sentences, { id: crypto.randomUUID(), text, sources, phase: ph.key }], {
+                            recheck: true,
+                          })
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </>
+            ) : (
+              sentences.map(renderSentence)
+            )}
           </div>
 
-          <AddSentence
-            key={section}
-            disabled={checking !== null}
-            labels={labels}
-            answers={answers}
-            materials={materials}
-            onAdd={(text, sources) =>
-              applySection(section, [...sentences, { id: crypto.randomUUID(), text, sources }], { recheck: true })
-            }
-          />
+          {kindOf(section) !== "phases" && (
+            <AddSentence
+              key={section}
+              disabled={checking !== null}
+              labels={labels}
+              answers={answers}
+              materials={materials}
+              onAdd={(text, sources) =>
+                applySection(section, [...sentences, { id: crypto.randomUUID(), text, sources }], { recheck: true })
+              }
+            />
+          )}
 
           <div className="mt-10 flex items-center justify-between gap-3 border-t border-line pt-5">
             {index > 0 ? (
@@ -863,6 +909,7 @@ function AnswerMore({
 
 /* ---------- Add a new sentence to the section ---------- */
 function AddSentence({
+  label = "Add a sentence",
   disabled,
   labels,
   answers,
@@ -874,6 +921,7 @@ function AddSentence({
   answers: Answer[];
   materials: Material[];
   onAdd: (text: string, sources: SourceRef[]) => void;
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   if (!open) {
@@ -884,7 +932,7 @@ function AddSentence({
         onClick={() => setOpen(true)}
         className={`mt-4 rounded px-4 text-sm font-medium text-muted transition hover:text-foreground disabled:opacity-40 ${focusRing}`}
       >
-        + Add a sentence
+        + {label}
       </button>
     );
   }
@@ -1006,6 +1054,7 @@ function toPayload(answers: Answer[], materials: Material[]): SourcePayload {
       text: a.text,
       skipped: a.status === "skipped",
       materialId: a.materialId,
+      phase: a.phase,
     })),
     materials: materials.map(({ id, type, name, caption, text }) => ({ id, type, name, caption, text })),
   };

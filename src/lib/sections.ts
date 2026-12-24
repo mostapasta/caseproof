@@ -3,9 +3,9 @@
 // and practice-mode questions.
 
 export type SectionKey = string;
-export type Kind = "intro" | "statement" | "steps" | "cards" | "highlight" | "list";
+export type Kind = "intro" | "statement" | "steps" | "cards" | "highlight" | "list" | "phases";
 
-type Practice = { question: string; options: string[]; aboutMaterial?: boolean };
+type Practice = { question: string; options: string[]; aboutMaterial?: boolean; phase?: PhaseKey };
 type Def = { label: string; kind: Kind; beat: Beat; guide: string; practice: Practice[] };
 
 // The story arc every structure follows, whatever its sections are called
@@ -163,6 +163,38 @@ export const SECTION_DEFS: Record<string, Def> = {
     ],
   },
 
+  /* Design process: one section, four phases inside it */
+  designprocess: {
+    beat: "The journey",
+    label: "Design process",
+    kind: "phases",
+    guide:
+      "how the work was done, in up to four phases: Research & Discovery (interviews, surveys, competitor analysis, insights), Define & Ideate (personas, user journeys, problem statements, brainstorming), Design & Prototyping (wireframes, user flows, iterations, prototypes), Testing & Validation (usability testing, findings, improvements). Only the phases the designer actually did",
+    practice: [
+      {
+        phase: "research",
+        question: "What did you do to understand the people you designed for, and what surprised you?",
+        options: ["User interviews", "Survey", "Competitor analysis", "An assumption was wrong", "We skipped research"],
+      },
+      {
+        phase: "define",
+        question: "How did everything you learned turn into one clear problem to solve?",
+        options: ["Personas", "User journey map", "Problem statement", "Brainstorming", "Talked it through with the team"],
+      },
+      {
+        phase: "design",
+        question: "This one is from your material. What were you trying here, and where did it go next?",
+        options: ["User flow", "Wireframe", "A design iteration", "Prototype", "Final screen"],
+        aboutMaterial: true,
+      },
+      {
+        phase: "testing",
+        question: "When people tried your design, what happened, and what did you change?",
+        options: ["Usability testing", "Feedback from classmates or team", "Expert review", "Changed the design after", "We didn’t test yet"],
+      },
+    ],
+  },
+
   /* Short */
   approach: {
     beat: "The journey",
@@ -199,6 +231,17 @@ export const SECTION_DEFS: Record<string, Def> = {
   },
 };
 
+/* The four phases inside the Design process section */
+export type PhaseKey = "research" | "define" | "design" | "testing";
+export const PHASES: { key: PhaseKey; label: string; hint: string }[] = [
+  { key: "research", label: "Research & Discovery", hint: "Interviews, surveys, competitor analysis, and insights" },
+  { key: "define", label: "Define & Ideate", hint: "Personas, user journeys, problem statements, and brainstorming" },
+  { key: "design", label: "Design & Prototyping", hint: "Wireframes, user flows, design iterations, and prototypes" },
+  { key: "testing", label: "Testing & Validation", hint: "Usability testing, findings, and design improvements" },
+];
+export const PHASE_KEYS = PHASES.map((p) => p.key);
+export const phaseLabel = (k?: string) => PHASES.find((p) => p.key === k)?.label ?? "";
+
 export type StructureKey = "classic" | "process" | "short";
 
 export const STRUCTURES: {
@@ -220,10 +263,10 @@ export const STRUCTURES: {
   {
     key: "process",
     label: "Design process",
-    hint: "Research to testing, step by step, plus your decisions.",
+    hint: "Your process in four phases, from research to testing.",
     best: "Projects with research and testing",
-    sections: ["overview", "problem", "research", "define", "design", "testing", "decisions", "outcome", "reflection"],
-    length: 11,
+    sections: ["overview", "problem", "designprocess", "decisions", "outcome", "reflection"],
+    length: 10,
   },
   {
     key: "short",

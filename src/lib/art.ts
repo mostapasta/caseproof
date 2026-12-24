@@ -6,7 +6,7 @@ import type { Theme } from "./themes";
 export const CANON = ["#1a1a1a", "#e8743b", "#f2b84b", "#e6d6bf", "#fbf8f3"] as const;
 // what each colour is for: ink lines/figures, accent, second accent, soft shapes, light fills
 
-export type ArtKind = "intro" | "statement" | "steps" | "cards" | "highlight" | "list";
+export type ArtKind = "intro" | "statement" | "steps" | "cards" | "highlight" | "list" | "phases";
 
 /** Swap the canonical colours for the look's own palette. */
 export function recolor(svg: string, t: Theme) {
@@ -72,7 +72,7 @@ export function artSvg(kind: ArtKind, seed: number): string {
     parts.push(`<circle cx="${cx.toFixed(0)}" cy="${cy.toFixed(0)}" r="${(70 + r() * 110).toFixed(0)}" fill="${light}" opacity="${(0.5 + r() * 0.4).toFixed(2)}"/>`);
   }
 
-  if (kind === "steps") {
+  if (kind === "steps" || kind === "phases") {
     // a path of connected stations
     const n = 4 + Math.floor(r() * 2);
     const pts = Array.from({ length: n }, (_, i) => [90 + (i * 460) / (n - 1), 240 + (r() - 0.5) * 160]);

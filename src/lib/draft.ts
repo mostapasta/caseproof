@@ -9,6 +9,7 @@ export type Sentence = {
   text: string;
   sources: SourceRef[];
   placeholder?: boolean; // "[Describe how you tested this]" – the section has no information yet
+  phase?: string; // in the Design process section: research, define, design or testing
 };
 
 export type Flag = {
@@ -61,6 +62,7 @@ export type SourcePayload = {
     text: string;
     skipped: boolean;
     materialId: string | null;
+    phase?: string;
   }[];
   materials: { id: string; type: "image" | "text"; name: string; caption: string; text?: string }[];
 };

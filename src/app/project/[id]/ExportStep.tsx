@@ -1073,6 +1073,7 @@ function toPayload(answers: Answer[], materials: Material[]): SourcePayload {
       text: a.text,
       skipped: a.status === "skipped",
       materialId: a.materialId,
+      phase: a.phase,
     })),
     materials: materials.map(({ id, type, name, caption, text }) => ({ id, type, name, caption, text })),
   };

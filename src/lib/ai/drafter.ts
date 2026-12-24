@@ -1,7 +1,7 @@
 // AI job 2 · Drafter
 // Turns the interview answers into the sections of the chosen story structure.
 // Every sentence must name the answers or material it comes from.
-import { guideOf, sectionLabel, structureOf, type SectionKey } from "@/lib/sections";
+import { guideOf, PHASE_KEYS, phaseLabel, sectionLabel, structureOf, type SectionKey } from "@/lib/sections";
 import type { ProjectPayload, Sentence, SourcePayload, SourceRef } from "@/lib/draft";
 import { askJson, isPractice, WRITING_MODEL } from "./client";
 
@@ -17,7 +17,8 @@ Rules:
 - Never invent research, users, numbers, percentages, quotes, results, tools or decisions. Don't make claims stronger than the answers do.
 - Skipped answers contain no information.
 - If a section has no information, write exactly one placeholder sentence in square brackets that tells the designer what to add, e.g. "[Describe how you tested your design]", with empty sources and placeholder true.
-- Write in the first person ("I"), plain and specific, 1–4 short sentences per section. Keep the designer's own wording where you can.`;
+- Write in the first person ("I"), plain and specific, 1–4 short sentences per section. Keep the designer's own wording where you can.
+- The "designprocess" section is written in phases: give each sentence its "phase" (research, define, design or testing), 1–3 sentences per phase, and only for phases the answers describe. Never a placeholder for a phase they didn't do. Every other sentence has phase "none".`;
 
 const schemaFor = (keys: string[]) => ({
   type: "object",
@@ -36,8 +37,9 @@ const schemaFor = (keys: string[]) => ({
                 text: { type: "string" },
                 sources: { type: "array", items: { type: "string" } },
                 placeholder: { type: "boolean" },
+                phase: { type: "string", enum: [...PHASE_KEYS, "none"] },
               },
-              required: ["text", "sources", "placeholder"],
+              required: ["text", "sources", "placeholder", "phase"],
               additionalProperties: false,
             },
           },
@@ -52,7 +54,7 @@ const schemaFor = (keys: string[]) => ({
 });
 
 type RawDraft = {
-  sections: { key: SectionKey; sentences: { text: string; sources: string[]; placeholder: boolean }[] }[];
+  sections: { key: SectionKey; sentences: { text: string; sources: string[]; placeholder: boolean; phase?: string }[] }[];
 };
 
 export async function writeDraft(
@@ -101,6 +103,7 @@ export async function writeDraft(
         text: s.text.trim(),
         sources: [...refs],
         placeholder: s.placeholder || undefined,
+        phase: s.phase && s.phase !== "none" ? s.phase : undefined,
       });
     }
   }
@@ -123,7 +126,7 @@ function describe(project: ProjectPayload, sources: SourcePayload) {
       const about = a.materialId
         ? ` (about M${sources.materials.findIndex((m) => m.id === a.materialId) + 1})`
         : "";
-      return `A${i + 1} [${a.section}]${about} Q: ${a.question}\n    A: ${a.skipped ? "(skipped)" : a.text}`;
+      return `A${i + 1} [${a.section}${a.phase ? ` › ${a.phase} (${phaseLabel(a.phase)})` : ""}]${about} Q: ${a.question}\n    A: ${a.skipped ? "(skipped)" : a.text}`;
     })
     .join("\n");
   const materials = sources.materials
@@ -148,6 +151,7 @@ function practiceDraft(sources: SourcePayload, KEYS: string[]): RawDraft {
           text: a.text.trim().replace(/([^.!?])$/, "$1."),
           sources: [alias],
           placeholder: false,
+          phase: a.phase,
         })),
       };
     }),

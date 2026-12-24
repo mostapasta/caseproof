@@ -2,7 +2,7 @@
 // Runs in the browser. No libraries needed.
 import { visibleSections, type Draft, type Illustration } from "./draft";
 import { recolor, svgDataUrl } from "./art";
-import { kindOf } from "./sections";
+import { kindOf, PHASES } from "./sections";
 import { theme, type Theme } from "./themes";
 import type { Material, Project } from "./types";
 
@@ -30,6 +30,8 @@ export type StudySection = {
   headline: string;
   steps: { title: string; text: string }[];
   illustration: Illustration | null;
+  intro: string[]; // sentences without a phase
+  phases: { key: string; label: string; hint: string; sentences: string[] }[]; // Design process only, non-empty phases
 };
 export type CaseStudy = {
   title: string;
@@ -105,7 +107,13 @@ export async function buildCaseStudy(project: Project, draft: Draft, materials: 
       figures.push(await figureOf(material));
     }
     const list = sentences.map((s) => s.text.trim());
+    const phases = PHASES.map((ph) => ({
+      ...ph,
+      sentences: sentences.filter((s) => s.phase === ph.key).map((s) => s.text.trim()),
+    })).filter((ph) => ph.sentences.length > 0);
     sections.push({
+      intro: sentences.filter((s) => !s.phase).map((s) => s.text.trim()),
+      phases,
       key,
       label,
       text: list.join(" "),
@@ -152,7 +160,7 @@ export function frameFor(width: number, height: number): Frame {
 /* ---------- Web page ---------- */
 
 // How each kind of section is laid out
-type Kind = "intro" | "statement" | "steps" | "cards" | "highlight" | "list";
+type Kind = import("./sections").Kind;
 /** How a section is laid out on the page: from the section registry (added sections are "intro"). */
 export const KIND = new Proxy({} as Record<string, Kind>, { get: (_, key: string) => kindOf(key) });
 
@@ -201,8 +209,20 @@ export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "edit
       .map((x, i) => `<li><span class="fn">${pad(i + 1)}</span><h3>${esc(x.title)}</h3><p>${esc(x.text)}</p></li>`)
       .join("")}</ol>`;
 
+  // Design process: its phases as a grid of cards, numbered, with what each phase covers
+  const phaseGrid = (s: StudySection) =>
+    `<div class="phases">${s.phases
+      .map(
+        (ph, i) =>
+          `<div class="ph"><span class="fn">${pad(i + 1)}</span><h3>${esc(ph.label)}</h3><p class="ph-hint">${esc(ph.hint)}</p>${ph.sentences
+            .map((x) => `<p>${esc(x)}</p>`)
+            .join("")}</div>`,
+      )
+      .join("")}</div>`;
+
   const content = (s: StudySection, kind: Kind) => {
     const many = s.sentences.length > 1;
+    if (kind === "phases" && s.phases.length) return s.intro.length ? `<p class="lead">${esc(s.intro.join(" "))}</p>` : "";
     if (kind === "statement") return `<p class="statement">${esc(s.text)}</p>`;
     if (kind === "steps" && many)
       return `<ol class="steps">${s.sentences.map((x, i) => `<li><span class="k">Step ${pad(i + 1)}</span><p>${esc(x)}</p></li>`).join("")}</ol>`;
@@ -224,7 +244,9 @@ export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "edit
         <div class="head"><p class="num">${num}</p><h2>${esc(title)}</h2>${layout === "editorial" ? illo(s) : ""}</div>
         <div class="body">${s.sentences.length && !hasFlow ? content(s, kind) : ""}${
           hasFlow ? `<p class="lead">${esc(s.sentences[0] ?? "")}</p>` : ""
-        }${layout === "minimal" ? illo(s) : ""}</div>${hasFlow ? `<div class="flow-wrap">${flow(s)}</div>` : ""}`;
+        }${layout === "minimal" ? illo(s) : ""}</div>${hasFlow ? `<div class="flow-wrap">${flow(s)}</div>` : ""}${
+          kind === "phases" && s.phases.length ? `<div class="flow-wrap">${phaseGrid(s)}</div>` : ""
+        }`;
       const panel = kind === "highlight";
       return `
   <section id="s-${esc(s.key)}" class="sec k-${kind}${panel ? " panel" : ""}">
@@ -378,6 +400,15 @@ export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "edit
   .editorial .illo { max-width: 420px; }
   .minimal .illo { margin-top: 32px; }
 
+  /* Design process phases: a 2×2 grid of cards */
+  .phases { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: clamp(12px, 1.6vw, 18px); margin-top: 8px; }
+  .ph { padding: clamp(20px, 2.4vw, 28px); border-radius: clamp(18px, 2vw, 26px); background: linear-gradient(160deg, var(--s0), var(--s1)); }
+  .ph h3 { font-family: var(--display); font-size: 22px; line-height: 1.15; letter-spacing: -0.01em; margin: 8px 0 4px; font-weight: ${layout === "editorial" ? 400 : 700}; }
+  .ph .ph-hint { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .ph p { font-size: 16.5px; line-height: 1.55; }
+  .ph p + p { margin-top: 8px; }
+  .panel-box .ph { background: color-mix(in srgb, var(--panel-fg) 8%, transparent); }
+
   /* The process as numbered columns */
   .flow-wrap { grid-column: 1 / -1; }
   .flow { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: clamp(16px, 2.4vw, 28px); }
@@ -435,7 +466,10 @@ export function toMarkdown(cs: CaseStudy): string {
     parts.push(`## ${s.headline || s.label}`);
     if (s.headline) parts.push(`*${s.label}*`);
     if (s.illustration) parts.push(`![Illustration](${illoFile(i)})`);
-    if (s.steps.length >= 2) {
+    if (s.phases.length) {
+      if (s.intro.length) parts.push(s.intro.join(" "));
+      for (const ph of s.phases) parts.push(`### ${ph.label}`, ph.sentences.join(" "));
+    } else if (s.steps.length >= 2) {
       if (s.sentences[0]) parts.push(s.sentences[0]);
       parts.push(s.steps.map((x, n) => `${n + 1}. **${x.title}** – ${x.text}`).join("\n"));
     } else if (s.text) parts.push(s.text);
