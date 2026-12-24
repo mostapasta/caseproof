@@ -1,10 +1,84 @@
 // Draws a Story as a finished, editorial case study page.
 // The same component renders inside Vera (with sources and gaps) and, later, the exported web page (without them).
 import type { Persona, Source } from "@/lib/analysis";
-import type { Line, Section, Story } from "@/lib/story";
+import type { Section, Story } from "@/lib/story";
 import type { Theme } from "@/lib/themes";
 
 export type Picture = { src: string; width: number; height: number; name: string };
+
+/** Where an edited piece of text lives in the story */
+export type TextPath =
+  | { at: "title" }
+  | { at: "tagline" }
+  | { at: "meta"; key: "role" | "team" | "timeline" | "tools" }
+  | { at: "headline"; section: string }
+  | { at: "label"; section: string }
+  | { at: "line"; section: string; line: string }
+  | { at: "metric"; section: string; index: number; field: "value" | "label" }
+  | { at: "stage"; section: string; index: number; field: "name" | "what" }
+  | { at: "competitor"; section: string; index: number; field: "name" | "note" }
+  | { at: "persona"; section: string; index: number; field: "name" | "label" | "quote" | "about" };
+
+/** What the page can ask Vera to change, when it's being edited */
+export type StoryEditor = {
+  text: (path: TextPath, value: string) => void;
+  addLine: (section: string) => void;
+  remove: (path: TextPath) => void; // a metric, stage, competitor or persona
+  section: (id: string, action: "up" | "down" | "hide" | "show" | "delete") => void;
+  addSection: (afterId: string | null) => void;
+  picture: (target: { section: string | "cover"; alias: string | null }, at: DOMRect) => void; // alias null: add a screen
+};
+
+/** Text you can click and change. Enter (or clicking away) saves; Escape cancels; emptying a line removes it. */
+function Editable({
+  value,
+  onSave,
+  editor,
+  as: Tag = "span",
+  className,
+  multiline,
+  placeholder,
+}: {
+  value: string;
+  onSave?: (v: string) => void;
+  editor?: StoryEditor;
+  as?: "span" | "h1" | "h2" | "h3" | "p" | "dd";
+  className?: string;
+  multiline?: boolean;
+  placeholder?: string;
+}) {
+  if (!editor || !onSave) return <Tag className={className}>{value}</Tag>;
+  return (
+    <Tag
+      key={value}
+      className={`${className ?? ""} vs-edit`}
+      contentEditable
+      suppressContentEditableWarning
+      spellCheck
+      data-placeholder={placeholder}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.currentTarget.textContent = value;
+          e.currentTarget.blur();
+        } else if (e.key === "Enter" && (!multiline || !e.shiftKey)) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      onPaste={(e) => {
+        // paste plain text only
+        e.preventDefault();
+        document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
+      }}
+      onBlur={(e) => {
+        const next = (e.currentTarget.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (next !== value.trim() || !next) onSave(next); // an empty new sentence is removed again
+      }}
+    >
+      {value}
+    </Tag>
+  );
+}
 type Frame = "phone" | "browser" | "card";
 
 const frameOf = (p: Picture): Frame =>
@@ -26,6 +100,7 @@ export default function StoryPage({
   showSources = false,
   inApp = false,
   onGap,
+  editor,
 }: {
   story: Story;
   theme: Theme;
@@ -33,22 +108,26 @@ export default function StoryPage({
   showSources?: boolean;
   inApp?: boolean; // gaps and source chips only show inside Vera
   onGap?: (section: Section) => void;
+  editor?: StoryEditor; // when set, everything on the page can be clicked and changed
 }) {
   const serif = theme.key === "sand";
-  const shown = story.sections.filter((s) => inApp || s.kind !== "gap");
+  const shown = story.sections.filter((s) => (inApp || s.kind !== "gap") && (!s.hidden || editor));
   let n = 0;
-  const numbered = new Map(shown.filter((s) => s.kind !== "gap").map((s) => [s.id, ++n]));
+  const numbered = new Map(shown.filter((s) => s.kind !== "gap" && !s.hidden).map((s) => [s.id, ++n]));
   const total = n;
   const cover = story.cover.map((a) => pictures.get(a)).filter((p): p is Picture => Boolean(p));
-  const meta = [
-    ["Role", story.meta.role],
-    ["Team", story.meta.team],
-    ["Timeline", story.meta.timeline],
-    ["Tools", story.meta.tools.join(", ")],
-  ].filter(([, v]) => v);
+  const meta = (
+    [
+      ["Role", "role", story.meta.role],
+      ["Team", "team", story.meta.team],
+      ["Timeline", "timeline", story.meta.timeline],
+      ["Tools", "tools", story.meta.tools.join(", ")],
+    ] as const
+  ).filter(([, , v]) => v || editor);
+  const t = (path: TextPath) => (editor ? (v: string) => editor.text(path, v) : undefined);
 
   return (
-    <div className={`vs${serif ? " vs-serif" : ""}${inApp ? " vs-app" : ""}`} style={vars(theme)}>
+    <div className={`vs${serif ? " vs-serif" : ""}${inApp ? " vs-app" : ""}${editor ? " vs-editing" : ""}`} style={vars(theme)}>
       <style>{CSS}</style>
 
       {/* Hero */}
@@ -58,51 +137,74 @@ export default function StoryPage({
             <span>Case study</span>
             <span>{story.meta.timeline}</span>
           </div>
-          <h1 className="vs-title">{story.title}</h1>
-          {story.tagline && (
+          <Editable as="h1" className="vs-title" value={story.title} onSave={t({ at: "title" })} editor={editor} />
+          {(story.tagline || editor) && (
             <p className="vs-tagline">
-              <LineText line={story.tagline} showSources={showSources} />
+              <Editable value={story.tagline?.text ?? ""} onSave={t({ at: "tagline" })} editor={editor} multiline placeholder="One line about the project" />
+              {story.tagline && showSources && <Chips sources={story.tagline.sources} edited={story.tagline.edited} />}
             </p>
           )}
           {meta.length > 0 && (
             <dl className="vs-meta">
-              {meta.map(([k, v]) => (
+              {meta.map(([k, key, v]) => (
                 <div key={k}>
                   <dt>{k}</dt>
-                  <dd>{v}</dd>
+                  <Editable as="dd" value={v} onSave={t({ at: "meta", key })} editor={editor} placeholder={`Add ${k.toLowerCase()}`} />
                 </div>
               ))}
             </dl>
           )}
         </div>
-        {cover.length > 0 && (
+        {(cover.length > 0 || editor) && (
           <div className="vs-wrap">
-            <Stage pictures={cover} hero />
+            <Stage
+              pictures={story.cover.map((a) => ({ alias: a, picture: pictures.get(a) }))}
+              hero
+              onPick={editor ? (alias, rect) => editor.picture({ section: "cover", alias }, rect) : undefined}
+            />
           </div>
         )}
       </header>
 
+      {editor && <AddSection after={null} editor={editor} />}
       {shown.map((s) =>
         s.kind === "gap" ? (
-          <Gap key={s.id} section={s} onGap={onGap} />
+          <Gap key={s.id} section={s} onGap={onGap} editor={editor} />
+        ) : s.hidden ? (
+          <div key={s.id} className="vs-hiddenbar">
+            <div className="vs-wrap">
+              <span>Hidden: {s.label}</span>
+              <button type="button" onClick={() => editor?.section(s.id, "show")}>
+                Show
+              </button>
+            </div>
+          </div>
         ) : (
           <section key={s.id} id={`s-${s.id}`} className={`vs-sec vs-${s.topic}`}>
+            {editor && <SectionTools section={s} editor={editor} first={s.id === shown[0]?.id} last={s.id === shown[shown.length - 1]?.id} />}
             <div className="vs-wrap">
               <div className="vs-head">
                 <p className="vs-num">
                   {pad(numbered.get(s.id) ?? 0)}
-                  <span>/{pad(total)}</span> {s.label}
+                  <span>/{pad(total)}</span>{" "}
+                  <Editable value={s.label} onSave={t({ at: "label", section: s.id })} editor={editor} />
                 </p>
                 <div>
-                  <h2>{s.headline || s.label}</h2>
-                  {s.lines.length > 0 && (
-                    <p className={s.topic === "problem" ? "vs-statement" : "vs-body"}>
+                  <Editable as="h2" value={s.headline || s.label} onSave={t({ at: "headline", section: s.id })} editor={editor} multiline />
+                  {(s.lines.length > 0 || editor) && (
+                    <p className={s.topic === "problem" && !s.custom ? "vs-statement" : "vs-body"}>
                       {s.lines.map((l, i) => (
                         <span key={l.id}>
                           {i > 0 && " "}
-                          <LineText line={l} showSources={showSources} />
+                          <Editable value={l.text} onSave={t({ at: "line", section: s.id, line: l.id })} editor={editor} multiline />
+                          {showSources && <Chips sources={l.sources} edited={l.edited} />}
                         </span>
                       ))}
+                      {editor && (
+                        <button type="button" className="vs-addline" onClick={() => editor.addLine(s.id)}>
+                          + Add a sentence
+                        </button>
+                      )}
                     </p>
                   )}
                 </div>
@@ -111,10 +213,11 @@ export default function StoryPage({
               {s.metrics.length > 0 && (
                 <div className="vs-metrics">
                   {s.metrics.map((m, i) => (
-                    <div key={i} className="vs-metric">
-                      <p className={`vs-value${m.value.length > 6 ? " vs-long" : ""}`}>{m.value}</p>
+                    <div key={i} className="vs-metric vs-item">
+                      {editor && <Remove onClick={() => editor.remove({ at: "metric", section: s.id, index: i, field: "value" })} label="Remove this number" />}
+                      <Editable as="p" className={`vs-value${m.value.length > 6 ? " vs-long" : ""}`} value={m.value} onSave={t({ at: "metric", section: s.id, index: i, field: "value" })} editor={editor} />
                       <p className="vs-mlabel">
-                        {m.label}
+                        <Editable value={m.label} onSave={t({ at: "metric", section: s.id, index: i, field: "label" })} editor={editor} multiline />
                         {showSources && <Chips sources={m.sources} />}
                       </p>
                     </div>
@@ -124,8 +227,8 @@ export default function StoryPage({
 
               {s.personas.length > 0 && (
                 <div className="vs-personas">
-                  {s.personas.map((p) => (
-                    <PersonaCard key={p.name} persona={p} showSources={showSources} />
+                  {s.personas.map((p, i) => (
+                    <PersonaCard key={i} persona={p} showSources={showSources} editor={editor} section={s.id} index={i} />
                   ))}
                 </div>
               )}
@@ -133,11 +236,12 @@ export default function StoryPage({
               {s.stages.length > 0 && (
                 <ol className="vs-stages">
                   {s.stages.map((st, i, all) => (
-                    <li key={i} style={{ gridColumn: `span ${span(i, all.length)}` }}>
+                    <li key={i} className="vs-item" style={{ gridColumn: `span ${span(i, all.length)}` }}>
+                      {editor && <Remove onClick={() => editor.remove({ at: "stage", section: s.id, index: i, field: "name" })} label="Remove this stage" />}
                       <span className="vs-fn">{pad(i + 1)}</span>
-                      <h3>{st.name}</h3>
+                      <Editable as="h3" value={st.name} onSave={t({ at: "stage", section: s.id, index: i, field: "name" })} editor={editor} />
                       <p>
-                        {st.what}
+                        <Editable value={st.what} onSave={t({ at: "stage", section: s.id, index: i, field: "what" })} editor={editor} multiline />
                         {showSources && <Chips sources={st.sources} />}
                       </p>
                     </li>
@@ -147,11 +251,12 @@ export default function StoryPage({
 
               {s.competitors.length > 0 && (
                 <ul className="vs-competitors">
-                  {s.competitors.map((c) => (
-                    <li key={c.name}>
-                      <span className="vs-cname">{c.name}</span>
+                  {s.competitors.map((c, i) => (
+                    <li key={i} className="vs-item">
+                      {editor && <Remove onClick={() => editor.remove({ at: "competitor", section: s.id, index: i, field: "name" })} label="Remove this competitor" />}
+                      <Editable className="vs-cname" value={c.name} onSave={t({ at: "competitor", section: s.id, index: i, field: "name" })} editor={editor} />
                       <span className="vs-cnote">
-                        {c.note}
+                        <Editable value={c.note} onSave={t({ at: "competitor", section: s.id, index: i, field: "note" })} editor={editor} multiline />
                         {showSources && <Chips sources={c.sources} />}
                       </span>
                     </li>
@@ -159,10 +264,14 @@ export default function StoryPage({
                 </ul>
               )}
 
-              {s.screens.length > 0 && (
-                <Stage pictures={s.screens.map((a) => pictures.get(a)).filter((p): p is Picture => Boolean(p))} />
+              {(s.screens.length > 0) && (
+                <Stage
+                  pictures={s.screens.map((a) => ({ alias: a, picture: pictures.get(a) }))}
+                  onPick={editor ? (alias, rect) => editor.picture({ section: s.id, alias }, rect) : undefined}
+                />
               )}
             </div>
+            {editor && <AddSection after={s.id} editor={editor} />}
           </section>
         ),
       )}
@@ -179,18 +288,14 @@ export default function StoryPage({
 
 /* ---------- Pieces ---------- */
 
-function LineText({ line, showSources }: { line: Line; showSources: boolean }) {
+function Chips({ sources, edited }: { sources: Source[]; edited?: boolean }) {
   return (
     <>
-      {line.text}
-      {showSources && <Chips sources={line.sources} />}
-    </>
-  );
-}
-
-function Chips({ sources }: { sources: Source[] }) {
-  return (
-    <>
+      {edited && (
+        <sup className="vs-src vs-you" title={sources.length ? "You changed this sentence" : "Written by you"}>
+          {sources.length ? "edited" : "you"}
+        </sup>
+      )}
       {sources.slice(0, 3).map((s, i) => (
         <sup key={i} className="vs-src" title={`${s.item}${s.where ? ` · ${s.where}` : ""}`}>
           {s.item}
@@ -201,20 +306,38 @@ function Chips({ sources }: { sources: Source[] }) {
   );
 }
 
-function PersonaCard({ persona: p, showSources }: { persona: Persona; showSources: boolean }) {
+function PersonaCard({
+  persona: p,
+  showSources,
+  editor,
+  section,
+  index,
+}: {
+  persona: Persona;
+  showSources: boolean;
+  editor?: StoryEditor;
+  section: string;
+  index: number;
+}) {
+  const t = (field: "name" | "label" | "quote" | "about") => (editor ? (v: string) => editor.text({ at: "persona", section, index, field }, v) : undefined);
   return (
-    <article className="vs-persona">
+    <article className="vs-persona vs-item">
+      {editor && <Remove onClick={() => editor.remove({ at: "persona", section, index, field: "name" })} label="Remove this persona" />}
       <div className="vs-who">
         <span className="vs-avatar" aria-hidden>
           {initials(p.name)}
         </span>
         <div>
-          <h3>{p.name}</h3>
-          {p.label && <p className="vs-plabel">{p.label}</p>}
+          <Editable as="h3" value={p.name} onSave={t("name")} editor={editor} />
+          {(p.label || editor) && <Editable as="p" className="vs-plabel" value={p.label} onSave={t("label")} editor={editor} placeholder="Add a label" />}
         </div>
       </div>
-      {p.quote && <blockquote>“{p.quote.replace(/^[“"]|[”"]$/g, "")}”</blockquote>}
-      {p.about && <p className="vs-about">{p.about}</p>}
+      {(p.quote || editor) && (
+        <blockquote>
+          <Editable value={p.quote.replace(/^[“"]|[”"]$/g, "")} onSave={t("quote")} editor={editor} multiline placeholder="Add their quote" />
+        </blockquote>
+      )}
+      {(p.about || editor) && <Editable as="p" className="vs-about" value={p.about} onSave={t("about")} editor={editor} multiline placeholder="Add a short description" />}
       {(p.goals.length > 0 || p.frustrations.length > 0) && (
         <div className="vs-pcols">
           {p.goals.length > 0 && (
@@ -241,16 +364,40 @@ function PersonaCard({ persona: p, showSources }: { persona: Persona; showSource
 }
 
 /** Screens on a soft stage: phones side by side (the middle one raised), windows and cards on their own. */
-function Stage({ pictures, hero }: { pictures: Picture[]; hero?: boolean }) {
-  if (!pictures.length) return null;
-  const phones = pictures.filter((p) => frameOf(p) === "phone");
-  const others = pictures.filter((p) => frameOf(p) !== "phone");
+function Stage({
+  pictures: list,
+  hero,
+  onPick,
+}: {
+  pictures: { alias: string; picture?: Picture }[];
+  hero?: boolean;
+  onPick?: (alias: string | null, rect: DOMRect) => void; // editing: click a screen to change it, or add one
+}) {
+  const items = list.filter((x): x is { alias: string; picture: Picture } => Boolean(x.picture));
+  if (!items.length && !onPick) return null;
+  const phones = items.filter((x) => frameOf(x.picture) === "phone");
+  const others = items.filter((x) => frameOf(x.picture) !== "phone");
+  const pick = (alias: string | null) =>
+    onPick
+      ? {
+          role: "button",
+          tabIndex: 0,
+          title: alias ? "Change this screen" : "Add a screen",
+          onClick: (e: React.MouseEvent<HTMLElement>) => onPick(alias, e.currentTarget.getBoundingClientRect()),
+          onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onPick(alias, e.currentTarget.getBoundingClientRect());
+            }
+          },
+        }
+      : {};
   return (
     <div className={`vs-figs${hero ? " vs-cover" : ""}`}>
       {phones.length > 0 && (
         <div className={`vs-stage vs-phones vs-n${Math.min(phones.length, 3)}`}>
-          {phones.slice(0, 3).map((p, i) => (
-            <div key={i} className="vs-phone">
+          {phones.slice(0, 3).map(({ alias, picture: p }) => (
+            <div key={alias} className={`vs-phone${onPick ? " vs-pickable" : ""}`} {...pick(alias)}>
               <span className="vs-island" />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={p.src} alt={p.name} width={p.width} height={p.height} />
@@ -258,10 +405,10 @@ function Stage({ pictures, hero }: { pictures: Picture[]; hero?: boolean }) {
           ))}
         </div>
       )}
-      {others.map((p, i) => (
-        <div key={i} className="vs-stage">
+      {others.map(({ alias, picture: p }) => (
+        <div key={alias} className="vs-stage">
           {frameOf(p) === "browser" ? (
-            <div className="vs-browser">
+            <div className={`vs-browser${onPick ? " vs-pickable" : ""}`} {...pick(alias)}>
               <div className="vs-bar">
                 <i />
                 <i />
@@ -272,19 +419,69 @@ function Stage({ pictures, hero }: { pictures: Picture[]; hero?: boolean }) {
             </div>
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className="vs-card" src={p.src} alt={p.name} width={p.width} height={p.height} />
+            <img className={`vs-card${onPick ? " vs-pickable" : ""}`} src={p.src} alt={p.name} width={p.width} height={p.height} {...pick(alias)} />
           )}
         </div>
       ))}
+      {onPick && (
+        <button type="button" className="vs-addscreen" onClick={(e) => onPick(null, e.currentTarget.getBoundingClientRect())}>
+          + Add a screen{hero ? " to the top" : ""}
+        </button>
+      )}
     </div>
   );
 }
 
-function Gap({ section, onGap }: { section: Section; onGap?: (s: Section) => void }) {
+/* ---------- Editing controls (only while editing) ---------- */
+
+function SectionTools({ section, editor, first, last }: { section: Section; editor: StoryEditor; first: boolean; last: boolean }) {
+  return (
+    <div className="vs-tools" role="toolbar" aria-label={`${section.label} section`}>
+      <button type="button" onClick={() => editor.section(section.id, "up")} disabled={first} title="Move up" aria-label="Move up">
+        ↑
+      </button>
+      <button type="button" onClick={() => editor.section(section.id, "down")} disabled={last} title="Move down" aria-label="Move down">
+        ↓
+      </button>
+      {section.screens.length === 0 && (
+        <button type="button" onClick={(e) => editor.picture({ section: section.id, alias: null }, e.currentTarget.getBoundingClientRect())}>
+          + Screen
+        </button>
+      )}
+      <button type="button" onClick={() => editor.section(section.id, "hide")}>
+        Hide
+      </button>
+      <button type="button" onClick={() => editor.section(section.id, "delete")} title="Delete section" aria-label="Delete section">
+        Delete
+      </button>
+    </div>
+  );
+}
+
+function AddSection({ after, editor }: { after: string | null; editor: StoryEditor }) {
+  return (
+    <div className="vs-addsec">
+      <button type="button" onClick={() => editor.addSection(after)}>
+        + Add section
+      </button>
+    </div>
+  );
+}
+
+function Remove({ onClick, label }: { onClick: () => void; label: string }) {
+  return (
+    <button type="button" className="vs-remove" onClick={onClick} title={label} aria-label={label}>
+      ×
+    </button>
+  );
+}
+
+function Gap({ section, onGap, editor }: { section: Section; onGap?: (s: Section) => void; editor?: StoryEditor }) {
   return (
     <section className="vs-sec vs-gapsec">
       <div className="vs-wrap">
-        <div className="vs-gap">
+        <div className="vs-gap vs-item">
+          {editor && <Remove onClick={() => editor.section(section.id, "delete")} label="I don’t need this part" />}
           <p className="vs-gapk">
             <span>Missing</span> {section.label}
           </p>
@@ -415,6 +612,39 @@ const CSS = `
 .vs-gapw { margin-top: 8px; font-size: 16px; color: var(--muted); }
 .vs-gapb { margin-top: 20px; height: 44px; padding: 0 20px; border: 0; border-radius: 99px; background: var(--fg); color: var(--bg); font: 500 15px/1 Inter, sans-serif; cursor: pointer; }
 .vs-gapb:disabled { cursor: default; opacity: .85; }
+
+/* Editing (inside Vera only) */
+.vs-editing .vs-edit { border-radius: 6px; outline: none; transition: background .15s, box-shadow .15s; cursor: text; }
+.vs-editing .vs-edit:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--fg) 5%, transparent); }
+.vs-editing .vs-edit:focus { background: color-mix(in srgb, #e5603b 8%, transparent); box-shadow: 0 0 0 2px #e5603b; }
+.vs-editing .vs-edit:empty::before { content: attr(data-placeholder); color: var(--muted); opacity: .6; }
+.vs-editing .vs-sec { position: relative; }
+.vs-tools { position: absolute; top: 18px; right: clamp(16px, 3vw, 40px); z-index: 5; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 99px; background: var(--bg); box-shadow: 0 10px 30px -12px rgba(0,0,0,.25); opacity: 0; transform: translateY(-4px); transition: opacity .15s, transform .15s; }
+.vs-sec:hover > .vs-tools, .vs-tools:focus-within { opacity: 1; transform: none; }
+.vs-tools button, .vs-hiddenbar button { height: 32px; min-width: 32px; padding: 0 12px; border: 0; border-radius: 99px; background: transparent; color: var(--fg); font: 500 13px/1 Inter, sans-serif; cursor: pointer; }
+.vs-tools button:hover:not(:disabled), .vs-hiddenbar button:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.vs-tools button:disabled { opacity: .3; cursor: default; }
+.vs-tools button:last-child { color: #c2410c; }
+.vs-addsec { position: relative; height: 0; z-index: 4; display: flex; justify-content: center; }
+.vs-addsec button { transform: translateY(-50%); height: 30px; padding: 0 14px; border: 1px dashed color-mix(in srgb, var(--fg) 30%, transparent); border-radius: 99px; background: var(--bg); color: var(--muted); font: 500 13px/1 Inter, sans-serif; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.vs-sec:hover + .vs-addsec button, .vs-addsec:hover button, .vs-addsec button:focus, .vs-sec:hover .vs-addsec button { opacity: 1; }
+.vs-addsec button:hover { color: var(--fg); border-color: var(--fg); }
+.vs-sec > .vs-addsec { position: absolute; left: 0; right: 0; bottom: 0; }
+.vs-addline { display: inline-block; margin-left: 8px; padding: 2px 10px; border: 0; border-radius: 99px; background: transparent; color: var(--muted); font: 500 13px/1.6 Inter, sans-serif; vertical-align: 2px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.vs-sec:hover .vs-addline, .vs-addline:focus { opacity: 1; }
+.vs-addline:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
+.vs-item { position: relative; }
+.vs-remove { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; width: 28px; height: 28px; align-items: center; justify-content: center; border: 0; border-radius: 99px; background: var(--bg); color: var(--muted); font: 400 18px/1 Inter, sans-serif; box-shadow: 0 2px 8px rgba(0,0,0,.12); cursor: pointer; opacity: 0; transition: opacity .15s; }
+.vs-item:hover > .vs-remove, .vs-remove:focus { opacity: 1; }
+.vs-remove:hover { color: #c2410c; }
+.vs-pickable { cursor: pointer; transition: outline-color .15s, transform .2s; outline: 3px solid transparent; outline-offset: 6px; }
+.vs-pickable:hover, .vs-pickable:focus { outline-color: #e5603b; }
+.vs-addscreen { justify-self: center; height: 36px; padding: 0 16px; border: 1px dashed color-mix(in srgb, var(--fg) 30%, transparent); border-radius: 99px; background: transparent; color: var(--muted); font: 500 13px/1 Inter, sans-serif; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.vs-sec:hover .vs-addscreen, .vs-hero:hover .vs-addscreen, .vs-addscreen:focus { opacity: 1; }
+.vs-addscreen:hover { color: var(--fg); border-color: var(--fg); }
+.vs-hiddenbar { padding: 14px 0; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 3%, transparent); font-size: 14px; color: var(--muted); }
+.vs-hiddenbar .vs-wrap { display: flex; align-items: center; justify-content: space-between; }
+.vs-you { border-color: color-mix(in srgb, #e5603b 40%, transparent); color: #c2410c; }
 
 .vs-foot { padding: 40px 0 56px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .vs-foot .vs-wrap { display: flex; justify-content: space-between; }

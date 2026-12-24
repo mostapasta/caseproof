@@ -3,7 +3,7 @@
 import type { Analysis, Competitor, Finding, Metric, Persona, Source, Stage } from "./analysis";
 import { TOPICS, type TopicKey } from "./topics";
 
-export type Line = { id: string; text: string; sources: Source[] };
+export type Line = { id: string; text: string; sources: Source[]; edited?: boolean }; // edited: the designer changed or wrote it
 
 export type SectionKind = "text" | "gap";
 
@@ -20,6 +20,8 @@ export type Section = {
   stages: Stage[];
   screens: string[]; // item aliases (M1…) of screens shown in this section
   gap?: { why: string; question: string }; // for kind "gap": what's missing and what Vera will ask
+  hidden?: boolean; // the designer hid it: kept, but not on the page
+  custom?: boolean; // a section the designer added
 };
 
 export type Story = {
@@ -30,6 +32,7 @@ export type Story = {
   cover: string[]; // aliases of the screens in the hero
   sections: Section[];
   theme: string;
+  extras?: { alias: string; id: string }[]; // screens the designer uploaded on the page (U1…), by material id
   practice?: boolean;
   createdAt: number;
   updatedAt: number;
