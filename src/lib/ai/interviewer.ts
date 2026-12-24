@@ -10,6 +10,8 @@ export type InterviewInput = {
   project: { name: string; role: string; timeframe: string };
   materials: { id: string; type: "image" | "text"; name: string; caption: string; text?: string }[];
   answers: { question: string; section: SectionKey; answer: string; skipped: boolean }[];
+  // "Answer more" from the draft: ask about this one gap
+  focus?: { section: SectionKey; claim: string | null; reason: string };
 };
 
 export type NextQuestion = {
@@ -76,7 +78,14 @@ ${materials || "None."}
 Interview so far:
 ${answers}
 
-Ask the next question.`;
+${
+  input.focus
+    ? `The draft has a gap in the ${sectionLabel(input.focus.section)} section. ${
+        input.focus.claim ? `This sentence isn't backed up yet: "${input.focus.claim}". ` : "The section is empty. "
+      }Why: ${input.focus.reason}
+Ask ONE question for the ${sectionLabel(input.focus.section)} section that gets the designer to tell you what actually happened or what they have that shows it. Don't assume the claim is true.`
+    : "Ask the next question."
+}`;
 }
 
 export async function askNextQuestion(input: InterviewInput): Promise<NextQuestion> {
@@ -96,7 +105,7 @@ export async function askNextQuestion(input: InterviewInput): Promise<NextQuesti
   const known = new Set(input.materials.map((m) => m.id));
   return {
     question: parsed.question,
-    section: SECTION_KEYS.includes(parsed.section) ? parsed.section : "process",
+    section: input.focus?.section ?? (SECTION_KEYS.includes(parsed.section) ? parsed.section : "process"),
     materialId: parsed.materialId && known.has(parsed.materialId) ? parsed.materialId : null,
     options: (parsed.options ?? [])
       .map((o) => o.trim())
@@ -156,7 +165,27 @@ const PRACTICE: {
   },
 ];
 
+const FOLLOW_UP_OPTIONS: Record<SectionKey, string[]> = {
+  context: ["University course project", "Client project", "In-house product team", "Personal side project"],
+  problem: ["Users told us", "I saw it in testing", "It came from analytics", "The brief said so", "My own assumption"],
+  process: ["Usability testing", "Interviews", "Sketches and wireframes", "Workshops with the team", "We didn’t test with users"],
+  decisions: ["Based on test results", "Based on user feedback", "A team or client decision", "My own judgment", "Not decided by me"],
+  outcome: ["Test results", "User feedback", "Team or client feedback", "It hasn’t launched yet", "We didn’t measure this"],
+  reflection: ["Test earlier", "Involve users sooner", "Scope smaller", "Document decisions as I go"],
+};
+
 function practiceQuestion(input: InterviewInput): NextQuestion {
+  if (input.focus) {
+    const label = sectionLabel(input.focus.section).toLowerCase();
+    return {
+      question: input.focus.claim
+        ? `What do you have that shows this: “${input.focus.claim}”?`
+        : `Tell me about the ${label} of this project. What actually happened?`,
+      section: input.focus.section,
+      materialId: null,
+      options: FOLLOW_UP_OPTIONS[input.focus.section],
+    };
+  }
   const next = PRACTICE[Math.min(input.answers.length, PRACTICE.length - 1)];
   const material = next.aboutMaterial
     ? input.materials[input.answers.length % Math.max(input.materials.length, 1)]

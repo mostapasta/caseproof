@@ -45,6 +45,7 @@ export type Answer = {
   picked: string[]; // the options they picked
   text: string; // the full answer: picked options + their own words
   status: "open" | "answered" | "skipped";
+  fromDraft?: boolean; // asked with "Answer more" on the draft screen
   createdAt: number;
 };
 

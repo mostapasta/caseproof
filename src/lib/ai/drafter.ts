@@ -1,0 +1,153 @@
+// AI job 2 · Drafter
+// Turns the interview answers into six case study sections.
+// Every sentence must name the answers or material it comes from.
+import { SECTIONS, SECTION_KEYS, type SectionKey } from "@/lib/sections";
+import type { ProjectPayload, Sentence, SourcePayload, SourceRef } from "@/lib/draft";
+import { askJson, isPractice, WRITING_MODEL } from "./client";
+
+const SYSTEM = `You are the drafter inside CaseProof, a tool that helps UX designers write honest portfolio case studies.
+
+Write a case study draft in six sections: ${SECTIONS.map((s) => `${s.key} (${s.label})`).join(", ")}.
+
+The only facts you may use are in the designer's interview answers and material list. Each has a short id (A1, A2… for answers, M1, M2… for material).
+
+Rules:
+- Every sentence must list the ids it is based on in "sources". If you can't name a source for a sentence, don't write it.
+- Never invent research, users, numbers, percentages, quotes, results, tools or decisions. Don't make claims stronger than the answers do.
+- Skipped answers contain no information.
+- If a section has no information, write exactly one placeholder sentence in square brackets that tells the designer what to add, e.g. "[Describe how you tested your design]", with empty sources and placeholder true.
+- Write in the first person ("I"), plain and specific, 1–4 short sentences per section. Keep the designer's own wording where you can.`;
+
+const SCHEMA = {
+  type: "object",
+  properties: {
+    sections: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          key: { type: "string", enum: SECTION_KEYS },
+          sentences: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                text: { type: "string" },
+                sources: { type: "array", items: { type: "string" } },
+                placeholder: { type: "boolean" },
+              },
+              required: ["text", "sources", "placeholder"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["key", "sentences"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["sections"],
+  additionalProperties: false,
+};
+
+type RawDraft = {
+  sections: { key: SectionKey; sentences: { text: string; sources: string[]; placeholder: boolean }[] }[];
+};
+
+export async function writeDraft(
+  project: ProjectPayload,
+  sources: SourcePayload,
+  only?: SectionKey, // write just this section (after "Answer more" on an empty section)
+): Promise<Record<SectionKey, Sentence[]>> {
+  // Short aliases keep the prompt small: A1 → answer:<id>, M1 → material:<id>
+  const alias = new Map<string, SourceRef>();
+  sources.answers.forEach((a, i) => alias.set(`A${i + 1}`, `answer:${a.id}`));
+  sources.materials.forEach((m, i) => alias.set(`M${i + 1}`, `material:${m.id}`));
+
+  const raw = isPractice()
+    ? practiceDraft(sources)
+    : await askJson<RawDraft>({
+        model: WRITING_MODEL,
+        system: SYSTEM,
+        prompt:
+          describe(project, sources) +
+          (only ? `\n\nOnly write the "${only}" section. Return the other sections with no sentences.` : ""),
+        schema: SCHEMA,
+        maxTokens: 3000,
+      });
+
+  // Map aliases back to real ids, drop unknown ones, and link the material an answer was about.
+  const byAnswer = new Map(sources.answers.map((a) => [`answer:${a.id}`, a.materialId]));
+  const result = Object.fromEntries(SECTION_KEYS.map((k) => [k, [] as Sentence[]])) as Record<
+    SectionKey,
+    Sentence[]
+  >;
+  for (const section of raw.sections) {
+    if (!SECTION_KEYS.includes(section.key)) continue;
+    if (only && section.key !== only) continue;
+    for (const s of section.sentences) {
+      const refs = new Set<SourceRef>();
+      for (const a of s.sources) {
+        const ref = alias.get(a.trim()) ?? (a.startsWith("answer:") || a.startsWith("material:") ? (a as SourceRef) : undefined);
+        if (!ref) continue;
+        refs.add(ref);
+        const linked = byAnswer.get(ref);
+        if (linked) refs.add(`material:${linked}`);
+      }
+      result[section.key].push({
+        id: crypto.randomUUID(),
+        text: s.text.trim(),
+        sources: [...refs],
+        placeholder: s.placeholder || undefined,
+      });
+    }
+  }
+  for (const key of SECTION_KEYS) {
+    if (result[key].length === 0) {
+      result[key].push({
+        id: crypto.randomUUID(),
+        text: `[Add something about ${SECTIONS.find((s) => s.key === key)!.label.toLowerCase()}]`,
+        sources: [],
+        placeholder: true,
+      });
+    }
+  }
+  return result;
+}
+
+function describe(project: ProjectPayload, sources: SourcePayload) {
+  const answers = sources.answers
+    .map((a, i) => {
+      const about = a.materialId
+        ? ` (about M${sources.materials.findIndex((m) => m.id === a.materialId) + 1})`
+        : "";
+      return `A${i + 1} [${a.section}]${about} Q: ${a.question}\n    A: ${a.skipped ? "(skipped)" : a.text}`;
+    })
+    .join("\n");
+  const materials = sources.materials
+    .map(
+      (m, i) =>
+        `M${i + 1} ${m.type} "${m.name}"${m.caption ? ` – ${m.caption}` : ""}${m.type === "text" && m.text ? `\n    text: "${m.text.slice(0, 800)}"` : ""}`,
+    )
+    .join("\n");
+  return `Project: ${project.name}\nDesigner's role: ${project.role}\nTimeframe: ${project.timeframe}\n\nInterview answers:\n${answers}\n\nMaterial:\n${materials || "None."}\n\nWrite the draft.`;
+}
+
+/* Practice mode: each answer becomes a sentence in its own section, sourced to that answer. */
+function practiceDraft(sources: SourcePayload): RawDraft {
+  return {
+    sections: SECTION_KEYS.map((key) => {
+      const own = sources.answers
+        .map((a, i) => ({ a, alias: `A${i + 1}` }))
+        .filter(({ a }) => a.section === key && !a.skipped && a.text.trim());
+      return {
+        key,
+        sentences: own.map(({ a, alias }) => ({
+          text: a.text.trim().replace(/([^.!?])$/, "$1."),
+          sources: [alias],
+          placeholder: false,
+        })),
+      };
+    }),
+  };
+}

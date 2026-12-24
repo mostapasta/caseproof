@@ -1,6 +1,7 @@
 // Everything is saved in the browser (IndexedDB). No login, no server database.
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { Answer, Material, Project } from "./types";
+import type { Draft } from "./draft";
 
 interface CaseProofDB extends DBSchema {
   projects: {
@@ -18,13 +19,17 @@ interface CaseProofDB extends DBSchema {
     value: Answer;
     indexes: { "by-project": string };
   };
+  drafts: {
+    key: string; // one draft per project, keyed by projectId
+    value: Draft;
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<CaseProofDB>> | null = null;
 
 function db() {
   if (!dbPromise) {
-    dbPromise = openDB<CaseProofDB>("caseproof", 3, {
+    dbPromise = openDB<CaseProofDB>("caseproof", 4, {
       upgrade(database, oldVersion) {
         if (oldVersion < 1) {
           const projects = database.createObjectStore("projects", { keyPath: "id" });
@@ -37,6 +42,9 @@ function db() {
         if (oldVersion < 3) {
           const answers = database.createObjectStore("answers", { keyPath: "id" });
           answers.createIndex("by-project", "projectId");
+        }
+        if (oldVersion < 4) {
+          database.createObjectStore("drafts", { keyPath: "projectId" });
         }
       },
     });
@@ -91,12 +99,13 @@ export async function touchProject(id: string) {
 
 export async function deleteProject(id: string): Promise<void> {
   const database = await db();
-  const tx = database.transaction(["projects", "materials", "answers"], "readwrite");
+  const tx = database.transaction(["projects", "materials", "answers", "drafts"], "readwrite");
   const materialKeys = await tx.objectStore("materials").index("by-project").getAllKeys(id);
   const answerKeys = await tx.objectStore("answers").index("by-project").getAllKeys(id);
   await Promise.all([
     ...materialKeys.map((k) => tx.objectStore("materials").delete(k)),
     ...answerKeys.map((k) => tx.objectStore("answers").delete(k)),
+    tx.objectStore("drafts").delete(id),
     tx.objectStore("projects").delete(id),
   ]);
   await tx.done;
@@ -169,5 +178,18 @@ export async function saveAnswer(
   const next = { ...current, ...patch };
   await database.put("answers", next);
   await touchProject(current.projectId);
+  return next;
+}
+
+/* ---------- Draft ---------- */
+
+export async function getDraft(projectId: string): Promise<Draft | undefined> {
+  return (await db()).get("drafts", projectId);
+}
+
+export async function saveDraft(draft: Draft): Promise<Draft> {
+  const next = { ...draft, updatedAt: Date.now() };
+  await (await db()).put("drafts", next);
+  await touchProject(draft.projectId);
   return next;
 }
