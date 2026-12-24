@@ -36,3 +36,17 @@ export function guessTopic(text: string): TopicKey {
   for (const t of [...TOPICS].reverse()) if (t.words.test(text)) return t.key;
   return "overview";
 }
+
+/** Quick answers for "Tell Vera more": kinds of answers, never facts. The designer picks and adds their own words. */
+export const GAP_OPTIONS: Record<TopicKey, string[]> = {
+  overview: ["A university project", "A client project", "A personal side project", "A team project"],
+  problem: ["Users got stuck or gave up", "Information was scattered", "The old process took too long", "Users made mistakes"],
+  users: ["Students", "First-time users", "Busy professionals", "People with a specific need"],
+  research: ["User interviews", "A survey", "Observing people", "Desk research"],
+  competitors: ["Compared similar apps", "Looked at what users use today", "No direct competitors", "I didn't compare"],
+  process: ["Sketches and wireframes", "A journey map", "A clickable prototype", "Several iterations"],
+  decisions: ["Simplified the flow", "Cut a feature", "Changed it after feedback", "Chose one concept over others"],
+  testing: ["Usability tests", "Feedback from classmates", "A/B comparison", "We didn't test it yet"],
+  outcome: ["Presented it to stakeholders", "It was launched", "Positive feedback from users", "We didn't measure it"],
+  reflection: ["I'd test earlier", "I'd involve users sooner", "I learned to simplify", "I'd plan the scope better"],
+};

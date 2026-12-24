@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Title from "@/components/Title";
 import StoryPage, { type Picture, type StoryEditor } from "@/components/story/StoryPage";
-import { btnGhost, btnPrimary, focusRing } from "@/components/ui";
-import { addMaterial, getAnalysis, getStory, listMaterials, saveStory } from "@/lib/db";
+import { btnGhost, btnPrimary, btnSmallDark, focusRing } from "@/components/ui";
+import { addAnswer, addMaterial, getAnalysis, getStory, listMaterials, saveAnswer, saveStory } from "@/lib/db";
 import * as edits from "@/lib/storyEdits";
+import { downloadHtml, downloadMarkdown, printPdf } from "@/lib/share";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/lib/types";
 import { completeFacts, type Analysis } from "@/lib/analysis";
 import { buildStory, type Story } from "@/lib/story";
@@ -147,6 +148,40 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
       h?.focus();
     },
     picture: (target, at) => setPicking({ target, at }),
+    // "Tell Vera more": the answer is kept as the designer's own statement, and Vera writes the part from it
+    fillGap: async (sectionId, picked, own) => {
+      const s = current.current;
+      const gap = s?.sections.find((x) => x.id === sectionId);
+      if (!s || !gap?.gap) return;
+      const context = s.sections
+        .filter((x) => x.kind === "text")
+        .map((x) => `${x.label}: ${x.lines.map((l) => l.text).join(" ")}`)
+        .join("\n");
+      const res = await fetch("/api/fill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: { name: project.name, role: project.role }, part: gap.label, question: gap.gap.question, picked, own, context }),
+        signal: AbortSignal.timeout(90_000),
+      }).catch(() => {
+        throw new Error("Vera couldn’t reach its server.");
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Vera couldn’t write this part.");
+      const answer = await addAnswer({ projectId: project.id, question: gap.gap.question, section: gap.topic, materialId: null, options: [], fromDraft: true });
+      await saveAnswer(answer.id, { text: [picked.join(", "), own.trim()].filter(Boolean).join(". "), picked, status: "answered" });
+      const lines = (data.lines as string[]).map((text) => ({
+        id: Math.random().toString(36).slice(2, 10),
+        text,
+        sources: [{ item: "You", where: "your answer" }],
+      }));
+      change(
+        (st) => ({
+          ...st,
+          sections: st.sections.map((x) => (x.id === sectionId ? { ...x, kind: "text" as const, headline: data.headline ?? "", lines, gap: undefined } : x)),
+        }),
+        `${gap.label} added from your answer.`,
+      );
+    },
   };
 
   // Cmd/Ctrl + Z outside a text you're typing in: undo the last change
@@ -230,10 +265,17 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           <button type="button" className={btnGhost} onClick={onBack}>
             ← What Vera found
           </button>
-          {gaps > 0 && (
-            <span className="inline-flex h-9 items-center gap-2 rounded-full bg-accent-soft px-4 text-sm">
-              <span className="h-2 w-2 rounded-full bg-accent" aria-hidden /> {gaps} {gaps === 1 ? "part" : "parts"} missing
-            </span>
+          {gaps > 0 && mode === "edit" && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = story.sections.find((x) => x.kind === "gap");
+                document.getElementById(`s-${next?.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }}
+              className={`inline-flex h-9 items-center gap-2 rounded-full bg-accent-soft px-4 text-sm transition hover:bg-accent/40 ${focusRing}`}
+            >
+              <span className="h-2 w-2 rounded-full bg-accent" aria-hidden /> {gaps} {gaps === 1 ? "part" : "parts"} missing · fill in
+            </button>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -279,6 +321,20 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           <button type="button" className={btnGhost} onClick={() => analysis && write(analysis, story.theme)} disabled={!analysis}>
             Rewrite
           </button>
+          <ShareMenu
+            gaps={gaps}
+            onPick={async (kind) => {
+              try {
+                const s = current.current!;
+                if (kind === "html") await downloadHtml(s, look, pictures);
+                else if (kind === "md") await downloadMarkdown(s, pictures);
+                else await printPdf(s, look, pictures);
+                setToast(kind === "pdf" ? "Choose “Save as PDF” in the print window." : "Downloaded.");
+              } catch (e) {
+                setToast(e instanceof Error ? e.message : "Couldn’t share it. Please try again.");
+              }
+            }}
+          />
         </div>
       </div>
 
@@ -457,4 +513,63 @@ function pictureOf(file: Blob, name: string): Promise<Picture> {
     img.onerror = () => resolve({ src, width: 1, height: 2, name });
     img.src = src;
   });
+}
+
+/* ---------- Share: the finished page as a web page, PDF or Markdown ---------- */
+function ShareMenu({ gaps, onPick }: { gaps: number; onPick: (kind: "html" | "pdf" | "md") => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  const items = [
+    { kind: "html" as const, label: "Web page", hint: "One .html file, images inside. Open it anywhere or put it online." },
+    { kind: "pdf" as const, label: "PDF", hint: "For applications and email. Uses your browser’s “Save as PDF”." },
+    { kind: "md" as const, label: "Markdown + images", hint: "A .zip for Notion, Medium, GitHub or your portfolio builder." },
+  ];
+  return (
+    <div ref={box} className="relative">
+      <button type="button" className={`${btnSmallDark} gap-1.5`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        Share <span aria-hidden className="text-xs">▾</span>
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-11 z-40 w-80 rounded-3xl border border-line bg-white p-2 shadow-lift">
+          {items.map((it) => (
+            <button
+              key={it.kind}
+              type="button"
+              role="menuitem"
+              disabled={busy !== null}
+              onClick={async () => {
+                setBusy(it.kind);
+                await onPick(it.kind);
+                setBusy(null);
+                setOpen(false);
+              }}
+              className={`block w-full rounded-2xl px-3.5 py-3 text-left transition hover:bg-surface disabled:opacity-60 ${focusRing}`}
+            >
+              <span className="block text-[15px] font-medium">{busy === it.kind ? "Preparing…" : it.label}</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-muted">{it.hint}</span>
+            </button>
+          ))}
+          <p className="mx-3.5 mb-2 mt-1 border-t border-line pt-2.5 text-xs leading-relaxed text-muted">
+            {gaps > 0
+              ? `Missing parts, sources and hidden sections are left out. ${gaps} ${gaps === 1 ? "part is" : "parts are"} still missing.`
+              : "Sources and hidden sections are left out."}
+          </p>
+        </div>
+      )}
+    </div>
+  );
 }

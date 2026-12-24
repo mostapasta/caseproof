@@ -624,7 +624,7 @@ async function size(blob: Blob) {
   return out;
 }
 
-function toDataUrl(blob: Blob): Promise<string> {
+export function toDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
@@ -650,7 +650,7 @@ function crc32(data: Uint8Array) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-function zip(files: { name: string; data: Uint8Array }[]): Blob {
+export function zip(files: { name: string; data: Uint8Array }[]): Blob {
   const parts: BlobPart[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;

@@ -3,6 +3,8 @@
 import type { Persona, Source } from "@/lib/analysis";
 import type { Section, Story } from "@/lib/story";
 import type { Theme } from "@/lib/themes";
+import { GAP_OPTIONS } from "@/lib/topics";
+import { useState } from "react";
 
 export type Picture = { src: string; width: number; height: number; name: string };
 
@@ -27,6 +29,7 @@ export type StoryEditor = {
   section: (id: string, action: "up" | "down" | "hide" | "show" | "delete") => void;
   addSection: (afterId: string | null) => void;
   picture: (target: { section: string | "cover"; alias: string | null }, at: DOMRect) => void; // alias null: add a screen
+  fillGap: (section: string, picked: string[], own: string) => Promise<void>; // "Tell Vera more": throws with a reason if it fails
 };
 
 /** Text you can click and change. Enter (or clicking away) saves; Escape cancels; emptying a line removes it. */
@@ -99,7 +102,6 @@ export default function StoryPage({
   pictures,
   showSources = false,
   inApp = false,
-  onGap,
   editor,
 }: {
   story: Story;
@@ -107,7 +109,6 @@ export default function StoryPage({
   pictures: Map<string, Picture>; // by item alias (M1…)
   showSources?: boolean;
   inApp?: boolean; // gaps and source chips only show inside Vera
-  onGap?: (section: Section) => void;
   editor?: StoryEditor; // when set, everything on the page can be clicked and changed
 }) {
   const serif = theme.key === "sand";
@@ -169,7 +170,7 @@ export default function StoryPage({
       {editor && <AddSection after={null} editor={editor} />}
       {shown.map((s) =>
         s.kind === "gap" ? (
-          <Gap key={s.id} section={s} onGap={onGap} editor={editor} />
+          <Gap key={s.id} section={s} editor={editor} />
         ) : s.hidden ? (
           <div key={s.id} className="vs-hiddenbar">
             <div className="vs-wrap">
@@ -476,20 +477,88 @@ function Remove({ onClick, label }: { onClick: () => void; label: string }) {
   );
 }
 
-function Gap({ section, onGap, editor }: { section: Section; onGap?: (s: Section) => void; editor?: StoryEditor }) {
+/** A missing part of the story. "Tell Vera more" opens one quick question right here; the answer becomes the section. */
+function Gap({ section, editor }: { section: Section; editor?: StoryEditor }) {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [own, setOwn] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const options = GAP_OPTIONS[section.topic] ?? [];
+  const ready = picked.length > 0 || own.trim().length > 0;
+
+  async function send() {
+    if (!editor || !ready || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await editor.fillGap(section.id, picked, own);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setBusy(false);
+    }
+  }
+
   return (
-    <section className="vs-sec vs-gapsec">
+    <section id={`s-${section.id}`} className="vs-sec vs-gapsec">
       <div className="vs-wrap">
         <div className="vs-gap vs-item">
-          {editor && <Remove onClick={() => editor.section(section.id, "delete")} label="I don’t need this part" />}
+          {editor && !open && <Remove onClick={() => editor.section(section.id, "delete")} label="I don’t need this part" />}
           <p className="vs-gapk">
             <span>Missing</span> {section.label}
           </p>
           <p className="vs-gapq">“{section.gap?.question}”</p>
-          <p className="vs-gapw">{section.gap?.why}</p>
-          <button type="button" className="vs-gapb" onClick={() => onGap?.(section)} disabled={!onGap}>
-            ✦ Tell Vera more
-          </button>
+          {!open ? (
+            <>
+              <p className="vs-gapw">{section.gap?.why}</p>
+              <button type="button" className="vs-gapb" onClick={() => setOpen(true)} disabled={!editor}>
+                ✦ Tell Vera more
+              </button>
+            </>
+          ) : (
+            <div className="vs-gapform" aria-busy={busy}>
+              {options.length > 0 && (
+                <div className="vs-chips" role="group" aria-label="Quick answers">
+                  {options.map((o) => {
+                    const on = picked.includes(o);
+                    return (
+                      <button
+                        key={o}
+                        type="button"
+                        aria-pressed={on}
+                        className={on ? "on" : ""}
+                        onClick={() => setPicked((p) => (on ? p.filter((x) => x !== o) : [...p, o]))}
+                      >
+                        {on && "✓ "}
+                        {o}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <textarea
+                autoFocus
+                rows={3}
+                value={own}
+                onChange={(e) => setOwn(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
+                }}
+                placeholder="In your own words, what actually happened…"
+                aria-label={`Your answer about ${section.label.toLowerCase()}`}
+              />
+              {error && <p className="vs-gaperr" role="alert">{error}</p>}
+              <div className="vs-gaprow">
+                <button type="button" className="vs-gapb" onClick={send} disabled={!ready || busy}>
+                  {busy ? "Vera is writing…" : "✦ Write this part"}
+                </button>
+                <button type="button" className="vs-gapno" onClick={() => setOpen(false)} disabled={busy}>
+                  Not now
+                </button>
+                <span className="vs-gapnote">Vera only writes what you say.</span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </section>
@@ -611,7 +680,20 @@ const CSS = `
 .vs-gapq { margin-top: 14px; font-family: var(--display); font-size: clamp(22px, 2.4vw, 30px); line-height: 1.3; letter-spacing: -.01em; }
 .vs-gapw { margin-top: 8px; font-size: 16px; color: var(--muted); }
 .vs-gapb { margin-top: 20px; height: 44px; padding: 0 20px; border: 0; border-radius: 99px; background: var(--fg); color: var(--bg); font: 500 15px/1 Inter, sans-serif; cursor: pointer; }
-.vs-gapb:disabled { cursor: default; opacity: .85; }
+.vs-gapb:disabled { cursor: default; background: color-mix(in srgb, var(--fg) 18%, transparent); color: color-mix(in srgb, var(--fg) 55%, transparent); }
+.vs-gapform { margin-top: 18px; }
+.vs-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.vs-chips button { height: 36px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); border-radius: 99px; background: var(--bg); color: var(--fg); font: 500 14px/1 Inter, sans-serif; cursor: pointer; transition: border-color .15s, background .15s; }
+.vs-chips button:hover { border-color: var(--fg); }
+.vs-chips button.on { border-color: var(--fg); background: var(--fg); color: var(--bg); }
+.vs-gapform textarea { display: block; width: 100%; margin-top: 14px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); border-radius: 16px; background: var(--bg); color: var(--fg); font: 16px/1.55 Inter, sans-serif; resize: vertical; outline: none; }
+.vs-gapform textarea:focus { border-color: var(--fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 10%, transparent); }
+.vs-gaprow { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.vs-gaprow .vs-gapb { margin-top: 0; }
+.vs-gapno { height: 44px; padding: 0 16px; border: 0; border-radius: 99px; background: transparent; color: var(--muted); font: 500 15px/1 Inter, sans-serif; cursor: pointer; }
+.vs-gapno:hover { color: var(--fg); }
+.vs-gapnote { font-size: 13px; color: var(--muted); }
+.vs-gaperr { margin-top: 10px; font-size: 14px; color: #c2410c; }
 
 /* Editing (inside Vera only) */
 .vs-editing .vs-edit { border-radius: 6px; outline: none; transition: background .15s, box-shadow .15s; cursor: text; }
