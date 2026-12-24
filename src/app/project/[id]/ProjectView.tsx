@@ -7,6 +7,7 @@ import AppHeader from "@/components/AppHeader";
 import { btnPrimary, focusRing } from "@/components/ui";
 import { getProject, updateProject } from "@/lib/db";
 import { STEPS, type Project, type Step } from "@/lib/types";
+import InterviewStep from "./InterviewStep";
 import UploadStep from "./UploadStep";
 
 export default function ProjectView() {
@@ -101,7 +102,10 @@ export default function ProjectView() {
           {view === "upload" && (
             <UploadStep project={project} onContinue={() => goTo("interview")} />
           )}
-          {view !== "upload" && (
+          {view === "interview" && (
+            <InterviewStep project={project} onContinue={() => goTo("draft")} />
+          )}
+          {(view === "draft" || view === "export") && (
             <section className="rounded-3xl border border-dashed border-line bg-surface/60 px-8 py-20 text-center">
               <h1 className="text-2xl font-semibold tracking-tight">
                 {STEPS[shown].label}

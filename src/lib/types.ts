@@ -33,3 +33,20 @@ export type Material = {
 export const MAX_ITEMS = 20;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const IMAGE_TYPES = ["image/png", "image/jpeg"];
+
+// One interview question and the designer's answer.
+export type Answer = {
+  id: string;
+  projectId: string;
+  question: string;
+  section: string;
+  materialId: string | null;
+  options: string[]; // suggested kinds of answers the designer can pick
+  picked: string[]; // the options they picked
+  text: string; // the full answer: picked options + their own words
+  status: "open" | "answered" | "skipped";
+  createdAt: number;
+};
+
+export const INTERVIEW_LENGTH = 8;
+export const INTERVIEW_MAX = 10;

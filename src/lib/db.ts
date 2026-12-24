@@ -1,6 +1,6 @@
 // Everything is saved in the browser (IndexedDB). No login, no server database.
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { Material, Project } from "./types";
+import type { Answer, Material, Project } from "./types";
 
 interface CaseProofDB extends DBSchema {
   projects: {
@@ -13,13 +13,18 @@ interface CaseProofDB extends DBSchema {
     value: Material;
     indexes: { "by-project": string };
   };
+  answers: {
+    key: string;
+    value: Answer;
+    indexes: { "by-project": string };
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<CaseProofDB>> | null = null;
 
 function db() {
   if (!dbPromise) {
-    dbPromise = openDB<CaseProofDB>("caseproof", 2, {
+    dbPromise = openDB<CaseProofDB>("caseproof", 3, {
       upgrade(database, oldVersion) {
         if (oldVersion < 1) {
           const projects = database.createObjectStore("projects", { keyPath: "id" });
@@ -28,6 +33,10 @@ function db() {
         if (oldVersion < 2) {
           const materials = database.createObjectStore("materials", { keyPath: "id" });
           materials.createIndex("by-project", "projectId");
+        }
+        if (oldVersion < 3) {
+          const answers = database.createObjectStore("answers", { keyPath: "id" });
+          answers.createIndex("by-project", "projectId");
         }
       },
     });
@@ -82,10 +91,12 @@ export async function touchProject(id: string) {
 
 export async function deleteProject(id: string): Promise<void> {
   const database = await db();
-  const tx = database.transaction(["projects", "materials"], "readwrite");
-  const keys = await tx.objectStore("materials").index("by-project").getAllKeys(id);
+  const tx = database.transaction(["projects", "materials", "answers"], "readwrite");
+  const materialKeys = await tx.objectStore("materials").index("by-project").getAllKeys(id);
+  const answerKeys = await tx.objectStore("answers").index("by-project").getAllKeys(id);
   await Promise.all([
-    ...keys.map((k) => tx.objectStore("materials").delete(k)),
+    ...materialKeys.map((k) => tx.objectStore("materials").delete(k)),
+    ...answerKeys.map((k) => tx.objectStore("answers").delete(k)),
     tx.objectStore("projects").delete(id),
   ]);
   await tx.done;
@@ -123,4 +134,40 @@ export async function deleteMaterial(id: string): Promise<void> {
   const current = await database.get("materials", id);
   await database.delete("materials", id);
   if (current) await touchProject(current.projectId);
+}
+
+/* ---------- Interview answers ---------- */
+
+export async function listAnswers(projectId: string): Promise<Answer[]> {
+  const all = await (await db()).getAllFromIndex("answers", "by-project", projectId);
+  return all.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function addAnswer(
+  input: Omit<Answer, "id" | "createdAt" | "text" | "status" | "picked">,
+): Promise<Answer> {
+  const answer: Answer = {
+    ...input,
+    id: crypto.randomUUID(),
+    picked: [],
+    text: "",
+    status: "open",
+    createdAt: Date.now(),
+  };
+  await (await db()).put("answers", answer);
+  await touchProject(input.projectId);
+  return answer;
+}
+
+export async function saveAnswer(
+  id: string,
+  patch: Partial<Pick<Answer, "text" | "status" | "picked">>,
+): Promise<Answer | undefined> {
+  const database = await db();
+  const current = await database.get("answers", id);
+  if (!current) return undefined;
+  const next = { ...current, ...patch };
+  await database.put("answers", next);
+  await touchProject(current.projectId);
+  return next;
 }
