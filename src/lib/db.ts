@@ -1,6 +1,6 @@
 // Everything is saved in the browser (IndexedDB). No login, no server database.
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { Project } from "./types";
+import type { Material, Project } from "./types";
 
 interface CaseProofDB extends DBSchema {
   projects: {
@@ -8,21 +8,34 @@ interface CaseProofDB extends DBSchema {
     value: Project;
     indexes: { "by-updated": number };
   };
+  materials: {
+    key: string;
+    value: Material;
+    indexes: { "by-project": string };
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<CaseProofDB>> | null = null;
 
 function db() {
   if (!dbPromise) {
-    dbPromise = openDB<CaseProofDB>("caseproof", 1, {
-      upgrade(database) {
-        const store = database.createObjectStore("projects", { keyPath: "id" });
-        store.createIndex("by-updated", "updatedAt");
+    dbPromise = openDB<CaseProofDB>("caseproof", 2, {
+      upgrade(database, oldVersion) {
+        if (oldVersion < 1) {
+          const projects = database.createObjectStore("projects", { keyPath: "id" });
+          projects.createIndex("by-updated", "updatedAt");
+        }
+        if (oldVersion < 2) {
+          const materials = database.createObjectStore("materials", { keyPath: "id" });
+          materials.createIndex("by-project", "projectId");
+        }
       },
     });
   }
   return dbPromise;
 }
+
+/* ---------- Projects ---------- */
 
 export async function listProjects(): Promise<Project[]> {
   const all = await (await db()).getAllFromIndex("projects", "by-updated");
@@ -50,6 +63,64 @@ export async function createProject(
   return project;
 }
 
+export async function updateProject(
+  id: string,
+  patch: Partial<Omit<Project, "id" | "createdAt">>,
+): Promise<Project | undefined> {
+  const database = await db();
+  const current = await database.get("projects", id);
+  if (!current) return undefined;
+  const next = { ...current, ...patch, updatedAt: Date.now() };
+  await database.put("projects", next);
+  return next;
+}
+
+/** Marks the project as edited, so it moves to the top of the list. */
+export async function touchProject(id: string) {
+  return updateProject(id, {});
+}
+
 export async function deleteProject(id: string): Promise<void> {
-  await (await db()).delete("projects", id);
+  const database = await db();
+  const tx = database.transaction(["projects", "materials"], "readwrite");
+  const keys = await tx.objectStore("materials").index("by-project").getAllKeys(id);
+  await Promise.all([
+    ...keys.map((k) => tx.objectStore("materials").delete(k)),
+    tx.objectStore("projects").delete(id),
+  ]);
+  await tx.done;
+}
+
+/* ---------- Material (images and notes) ---------- */
+
+export async function listMaterials(projectId: string): Promise<Material[]> {
+  const all = await (await db()).getAllFromIndex("materials", "by-project", projectId);
+  return all.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function addMaterial(
+  input: Omit<Material, "id" | "createdAt">,
+): Promise<Material> {
+  const item: Material = { ...input, id: crypto.randomUUID(), createdAt: Date.now() };
+  await (await db()).put("materials", item);
+  await touchProject(input.projectId);
+  return item;
+}
+
+export async function updateMaterial(
+  id: string,
+  patch: Partial<Pick<Material, "name" | "caption" | "text">>,
+): Promise<void> {
+  const database = await db();
+  const current = await database.get("materials", id);
+  if (!current) return;
+  await database.put("materials", { ...current, ...patch });
+  await touchProject(current.projectId);
+}
+
+export async function deleteMaterial(id: string): Promise<void> {
+  const database = await db();
+  const current = await database.get("materials", id);
+  await database.delete("materials", id);
+  if (current) await touchProject(current.projectId);
 }

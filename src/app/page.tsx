@@ -30,7 +30,7 @@ export default function ProjectsHome() {
         )}
       </AppHeader>
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-6 py-16">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-16">
         {projects === null ? null : projects.length === 0 ? (
           <EmptyState />
         ) : (

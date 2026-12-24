@@ -17,3 +17,19 @@ export type Project = {
   createdAt: number;
   updatedAt: number;
 };
+
+// One piece of evidence: an image or a pasted text note.
+export type Material = {
+  id: string;
+  projectId: string;
+  type: "image" | "text";
+  name: string;
+  caption: string;
+  text?: string; // for notes
+  file?: Blob; // for images
+  createdAt: number;
+};
+
+export const MAX_ITEMS = 20;
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const IMAGE_TYPES = ["image/png", "image/jpeg"];

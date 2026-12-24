@@ -1,17 +1,27 @@
 // Shared class names so every screen looks and behaves the same.
+// Rule: a button you can use is dark. A button that isn't ready yet is light grey.
 export const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground";
 
+const disabledLight =
+  "disabled:cursor-not-allowed disabled:bg-line disabled:text-muted disabled:hover:bg-line";
+
 export const btnPrimary =
-  "inline-flex h-11 items-center justify-center gap-2 rounded-full bg-foreground px-6 text-[15px] font-medium text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-40 " +
+  "inline-flex h-11 items-center justify-center gap-2 rounded-full bg-foreground px-6 text-[15px] font-medium text-white transition hover:bg-black " +
+  disabledLight +
+  " " +
   focusRing;
 
+// Same dark look, slightly smaller, for actions inside a section (Choose images, Add note).
 export const btnSecondary =
-  "inline-flex h-11 items-center justify-center gap-2 rounded-full border border-line bg-white px-5 text-[15px] font-medium text-foreground transition hover:border-foreground/30 " +
+  "inline-flex h-10 items-center justify-center gap-2 rounded-full bg-foreground px-5 text-[15px] font-medium text-white transition hover:bg-black " +
+  disabledLight +
+  " " +
   focusRing;
 
+// Small actions that repeat on every item (Remove, Delete, Cancel): outlined so they still read as buttons.
 export const btnGhost =
-  "inline-flex h-9 items-center justify-center rounded-full px-3 text-sm font-medium text-muted transition hover:bg-surface hover:text-foreground " +
+  "inline-flex h-9 items-center justify-center rounded-full border border-line px-3.5 text-sm font-medium text-foreground transition hover:border-foreground hover:bg-surface " +
   focusRing;
 
 export const btnSmallDark =
