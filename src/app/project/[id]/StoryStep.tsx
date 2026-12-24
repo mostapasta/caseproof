@@ -5,7 +5,7 @@ import Title from "@/components/Title";
 import StoryPage, { type Picture } from "@/components/story/StoryPage";
 import { btnGhost, btnPrimary, focusRing } from "@/components/ui";
 import { getAnalysis, getStory, listMaterials, saveStory } from "@/lib/db";
-import type { Analysis } from "@/lib/analysis";
+import { completeFacts, type Analysis } from "@/lib/analysis";
 import { buildStory, type Story } from "@/lib/story";
 import { THEMES, theme as getTheme } from "@/lib/themes";
 import type { Project } from "@/lib/types";
@@ -21,8 +21,9 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
   const running = useRef(false);
 
   const write = useCallback(
-    async (a: Analysis, themeKey?: string) => {
+    async (found: Analysis, themeKey?: string) => {
       if (running.current) return;
+      const a = { ...found, facts: completeFacts(found) }; // every fact the readers found, even ones the analyst merged away
       running.current = true;
       setWriting(true);
       setError(null);

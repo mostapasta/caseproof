@@ -74,65 +74,88 @@ export const screensOf = (a: Analysis) => a.items.filter((i) => i.type === "imag
  */
 export function buildStory(project: { id: string; name: string; role: string; timeframe: string }, a: Analysis, plan: StoryPlan, theme = "sand"): Story {
   const screens = new Set(screensOf(a));
-  const seenTopic = new Set<TopicKey>();
   const sections: Section[] = [];
-  let personasUsed = false;
-  let competitorsUsed = false;
-  let processUsed = false;
+  const usedFacts = new Set<string>();
   const metricsUsed = new Set<number>();
+  const blank = (topic: TopicKey): Section => ({
+    id: id(),
+    topic,
+    label: topicTitle(topic),
+    headline: "",
+    kind: "text",
+    lines: [],
+    metrics: [],
+    personas: [],
+    competitors: [],
+    stages: [],
+    screens: [],
+  });
+  const home = (t: TopicKey) => sections.find((x) => x.topic === t);
+  const ensure = (t: TopicKey) => home(t) ?? (sections.push(blank(t)), sections[sections.length - 1]);
 
+  // 1. The storyteller's sections: its headlines and sentences, each tied to facts
   for (const p of plan.sections) {
-    if (!ORDER.includes(p.topic) || seenTopic.has(p.topic)) continue;
+    if (!ORDER.includes(p.topic) || home(p.topic)) continue;
     const lines: Line[] = p.lines
-      .map((l) => ({ id: id(), text: l.text.trim(), sources: sourcesOf(l.facts, a.facts) }))
+      .map((l) => {
+        l.facts.forEach((f) => usedFacts.add(f));
+        // AI models sometimes write the fact ids into the sentence ("…city [F1].") – take them out
+        const text = l.text.replace(/\s*[[(]\s*F\d+(?:\s*[,;/]\s*F\d+)*\s*[\])]/g, "").replace(/\s+([.,;!?])/g, "$1").trim();
+        return { id: id(), text, sources: sourcesOf(l.facts, a.facts) };
+      })
       .filter((l) => l.text && l.sources.length > 0); // no source, no claim
     const metrics = p.metrics.filter((i) => a.metrics[i] && !metricsUsed.has(i)).map((i) => (metricsUsed.add(i), a.metrics[i]));
-    const personas = p.personas && !personasUsed ? ((personasUsed = true), a.personas) : [];
-    const competitors = p.competitors && !competitorsUsed ? ((competitorsUsed = true), a.competitors) : [];
-    const stages = p.process && !processUsed ? ((processUsed = true), a.process) : [];
-    const shown = p.screens.filter((s) => screens.has(s));
-    if (!lines.length && !metrics.length && !personas.length && !competitors.length && !stages.length) continue;
-    seenTopic.add(p.topic);
-    sections.push({
-      id: id(),
-      topic: p.topic,
-      label: topicTitle(p.topic),
-      headline: p.headline.trim(),
-      kind: "text",
-      lines,
-      metrics,
-      personas,
-      competitors,
-      stages,
-      screens: shown,
-    });
+    if (!lines.length && !metrics.length) continue; // an empty part becomes a gap below, not an empty section
+    sections.push({ ...blank(p.topic), headline: p.headline.trim(), lines, metrics, screens: p.screens.filter((x) => screens.has(x)) });
   }
 
-  // Findings the plan left out still belong somewhere
-  const home = (t: TopicKey) => sections.find((s) => s.topic === t);
-  if (!personasUsed && a.personas.length) (home("users") ?? home("research") ?? sections[0])?.personas.push(...a.personas);
-  if (!competitorsUsed && a.competitors.length) (home("competitors") ?? home("research") ?? sections[0])?.competitors.push(...a.competitors);
-  if (!processUsed && a.process.length) (home("process") ?? home("decisions") ?? sections[0])?.stages.push(...a.process);
+  // 2. Nothing Vera found gets lost: facts the storyteller skipped go to their own part of the story
+  for (const topic of ORDER) {
+    const left = a.facts.filter((f) => f.topic === topic && !usedFacts.has(f.id));
+    if (!left.length) continue;
+    const sec = ensure(topic);
+    const room = Math.max(0, 4 - sec.lines.length);
+    for (const f of left.slice(0, sec.lines.length ? Math.min(room, 2) : 4)) {
+      sec.lines.push({ id: id(), text: f.text, sources: f.sources });
+      usedFacts.add(f.id);
+    }
+  }
 
-  // Gaps: the parts of a strong case study that are missing, placed where they'd sit in the arc
+  // 3. Personas, competitors and process stages each have one clear home
+  if (a.personas.length) (home("users") ?? home("research") ?? ensure("users")).personas = a.personas;
+  if (a.competitors.length) (home("competitors") ?? ensure("competitors")).competitors = a.competitors;
+  if (a.process.length) (home("process") ?? ensure("process")).stages = a.process;
+
+  // 4. Numbers the storyteller didn't place go where their facts are
+  a.metrics.forEach((m, i) => {
+    if (metricsUsed.has(i)) return;
+    const fact = a.facts.find((f) => f.text.includes(m.value) || f.text === m.label || m.sources.some((s) => f.sources.some((x) => x.item === s.item && x.where === s.where && f.text.includes(m.value.split(/\s/)[0]))));
+    const t = fact && (ORDER as string[]).includes(fact.topic) ? (fact.topic as TopicKey) : null;
+    (t ? ensure(t) : (home("testing") ?? home("research") ?? sections[0]))?.metrics.push(m);
+    metricsUsed.add(i);
+  });
+
+  // 5. Each screen shows once below the hero; screens no section claimed go with the process or decisions
+  const cover = plan.cover.filter((x) => screens.has(x)).slice(0, 3);
+  const shown = new Set<string>();
+  sections.sort((x, y) => ORDER.indexOf(x.topic) - ORDER.indexOf(y.topic));
+  for (const sec of sections) sec.screens = sec.screens.filter((x) => !shown.has(x) && (shown.add(x), true));
+  const unclaimed = [...screens].filter((x) => !shown.has(x) && !cover.includes(x));
+  if (unclaimed.length) (home("process") ?? home("decisions") ?? home("testing"))?.screens.push(...unclaimed);
+
+  // Sections left with nothing to show are dropped (their screens go to the next section)
+  for (let i = sections.length - 1; i >= 0; i--) {
+    const x = sections[i];
+    if (x.lines.length || x.metrics.length || x.personas.length || x.competitors.length || x.stages.length) continue;
+    (sections[i + 1] ?? sections[i - 1])?.screens.push(...x.screens);
+    sections.splice(i, 1);
+  }
+
+  // 6. Gaps: the parts of a strong case study that are missing, placed where they'd sit in the arc
   for (const g of a.gaps) {
     const topic = (ORDER as string[]).includes(g.topic) ? (g.topic as TopicKey) : null;
-    if (!topic || seenTopic.has(topic)) continue;
-    seenTopic.add(topic);
-    sections.push({
-      id: id(),
-      topic,
-      label: topicTitle(topic),
-      headline: "",
-      kind: "gap",
-      lines: [],
-      metrics: [],
-      personas: [],
-      competitors: [],
-      stages: [],
-      screens: [],
-      gap: { why: g.why, question: g.question },
-    });
+    if (!topic || home(topic)) continue;
+    sections.push({ ...blank(topic), kind: "gap", gap: { why: g.why, question: g.question } });
   }
   sections.sort((x, y) => ORDER.indexOf(x.topic) - ORDER.indexOf(y.topic));
 
@@ -143,13 +166,14 @@ export function buildStory(project: { id: string; name: string; role: string; ti
   sections.length = 0;
   sections.push(...filled);
 
-  const cover = plan.cover.filter((s) => screens.has(s)).slice(0, 3);
   const taglineSources = sourcesOf(plan.tagline.facts, a.facts);
   const now = Date.now();
   return {
     projectId: project.id,
     title: project.name,
-    tagline: plan.tagline.text.trim() && taglineSources.length ? { id: id(), text: plan.tagline.text.trim(), sources: taglineSources } : null,
+    tagline: plan.tagline.text.trim() && taglineSources.length
+      ? { id: id(), text: plan.tagline.text.replace(/\s*[[(]\s*F\d+(?:\s*[,;/]\s*F\d+)*\s*[\])]/g, "").trim(), sources: taglineSources }
+      : null,
     meta: {
       role: project.role || a.role,
       team: a.team,

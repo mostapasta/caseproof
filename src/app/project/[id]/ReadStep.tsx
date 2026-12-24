@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Title from "@/components/Title";
 import { btnGhost, btnPrimary, focusRing } from "@/components/ui";
 import { getAnalysis, listMaterials, saveAnalysis } from "@/lib/db";
-import type { Analysis, FactTopic, Findings, ItemNotes, Source } from "@/lib/analysis";
+import { completeFacts, type Analysis, type FactTopic, type Findings, type ItemNotes, type Source } from "@/lib/analysis";
 import { prepare } from "@/lib/prepare";
 import { topicLabel, TOPIC_KEYS } from "@/lib/topics";
 import type { Material, Project } from "@/lib/types";
@@ -256,7 +256,8 @@ function Found({
     return map;
   }, [analysis.items, materials]);
 
-  const groups = STORY_ORDER.map((t) => ({ topic: t, facts: analysis.facts.filter((f) => f.topic === t) })).filter(
+  const allFacts = useMemo(() => completeFacts(analysis), [analysis]);
+  const groups = STORY_ORDER.map((t) => ({ topic: t, facts: allFacts.filter((f) => f.topic === t) })).filter(
     (g) => g.facts.length > 0,
   );
   const screens = analysis.items.filter((i) => i.screen.platform !== "none" && i.screen.shows);

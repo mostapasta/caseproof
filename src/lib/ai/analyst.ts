@@ -2,7 +2,7 @@
 // Takes what the reader found in every item and puts it together: one set of facts, personas, numbers,
 // competitors, process stages, the designer's role, problems in the material, and what's still missing.
 // It only combines what the items say. Every result keeps its sources (M1 · page 3).
-import { FACT_TOPICS, practiceAnalyze, type Findings, type ItemNotes } from "@/lib/analysis";
+import { completeFacts, FACT_TOPICS, practiceAnalyze, type Findings, type ItemNotes } from "@/lib/analysis";
 import { askJson, isPractice, WRITING_MODEL } from "./client";
 
 const SYSTEM = `You are the analyst inside Vera, an app that turns a UX designer's own work into an honest portfolio case study.
@@ -20,6 +20,7 @@ Rules:
 - process: the stages the designer went through, in order, with what happened in each, if the material shows them.
 - issues: problems in the material a careful reviewer would fix before publishing: two different names or numbers for the same thing (conflict), spelling mistakes in names or headings (typo), the same text repeated (duplicate), or a claim too vague to use (unclear). Say what's wrong and a simple fix. Never invent an issue.
 - gaps: what a strong UX case study needs that the material doesn't cover yet (for example: the problem, the designer's own role, research, how it was tested, the outcome, a reflection). For each, why it matters in one short line, and ONE friendly question to ask the designer (max 20 words). Max 6, most important first.
+- offTopic: aliases of items that are clearly about a DIFFERENT project than the others (another app, another client). Take no facts, numbers or personas from them, and add an "unclear" issue saying so. [] if all items belong together.
 - summary: two sentences on what the project is and what the material covers, in plain words.`;
 
 const SOURCES = {
@@ -71,6 +72,7 @@ const SCHEMA = obj({
     }),
   },
   gaps: { type: "array", items: obj({ topic: { type: "string", enum: FACT_TOPICS }, why: { type: "string" }, question: { type: "string" } }) },
+  offTopic: strings,
 });
 
 type Raw = Omit<Findings, "facts" | "practice"> & { facts: Omit<Findings["facts"][number], "id">[] };
@@ -108,11 +110,14 @@ Put it together.`,
   const valid = new Set(items.map((i) => i.alias));
   const clean = <T extends { sources: { item: string; where: string }[] }>(list: T[]) =>
     list.map((x) => ({ ...x, sources: x.sources.filter((s) => valid.has(s.item)) }));
+  const merged = clean(raw.facts)
+    .filter((f) => f.sources.length > 0)
+    .map((f, i) => ({ ...f, id: `F${i + 1}` }));
   return {
     ...raw,
-    facts: clean(raw.facts)
-      .filter((f) => f.sources.length > 0)
-      .map((f, i) => ({ ...f, id: `F${i + 1}` })),
+    offTopic: (raw.offTopic ?? []).filter((x) => valid.has(x)),
+    facts: completeFacts({ facts: merged, items, offTopic: raw.offTopic, issues: raw.issues }), // nothing a reader found gets lost
+
     personas: clean(raw.personas),
     metrics: clean(raw.metrics).filter((m) => m.sources.length > 0),
     competitors: clean(raw.competitors),

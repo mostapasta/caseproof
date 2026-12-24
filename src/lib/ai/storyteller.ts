@@ -11,7 +11,7 @@ const SYSTEM = `You are the storyteller inside Vera, an app that turns a UX desi
 
 You get the facts an analyst found in the designer's material (F1, F2…, each with a topic), plus numbers, personas, competitors, process stages and the screens (M1…). Write the case study's story from these facts ONLY.
 
-The story arc, in this order (use only the parts the facts cover; leave the others out):
+The story arc, in this order. Write a section for EVERY part that has at least one fact, and leave out only the parts with no facts:
 overview → problem → users → research → competitors → process → decisions → testing → outcome → reflection
 
 Rules:
@@ -22,7 +22,8 @@ Rules:
 - metrics: give each number (by its index) to the section it belongs to, at most once.
 - personas: true for the one section that should show the persona cards (usually users or research). competitors: true for the section that shows the competitor list. process: true for the section that shows the process stages (usually process).
 - screens: give each section the screens that show what it talks about, using the screen descriptions. cover: 1–3 screens that best show the final design, for the top of the page.
-- Don't repeat the same fact in two sections.`;
+- Use every fact once: don't repeat a fact in two sections, and don't skip facts.
+- Each screen at most once in the sections (the cover may repeat one).`;
 
 const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 const strings = { type: "array", items: { type: "string" } };

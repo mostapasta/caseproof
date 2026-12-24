@@ -85,6 +85,7 @@ export type Analysis = {
   process: Stage[];
   issues: Issue[];
   gaps: Gap[];
+  offTopic?: string[]; // items (M5…) that are about a different project: nothing is taken from them
   practice?: boolean;
   createdAt: number;
   updatedAt: number;
@@ -290,4 +291,47 @@ export function practiceAnalyze(items: ItemNotes[]): Findings {
     gaps,
     practice: true,
   };
+}
+
+/* ---------- Keeping every fact ---------- */
+
+const STOP = new Set("a an the and or of to in on for with by at from as is are was were be been it its this that we i our my they their he she you your".split(" "));
+const words = (t: string) => new Set(t.toLowerCase().replace(/[^a-z0-9%\s]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w)));
+/** How much two sentences say the same thing: shared words over the smaller one (0–1). */
+function overlap(a: string, b: string) {
+  const x = words(a);
+  const y = words(b);
+  if (!x.size || !y.size) return 0;
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared++;
+  return shared / Math.min(x.size, y.size);
+}
+
+/**
+ * The analyst sometimes merges too much and drops facts (lighter AI models especially).
+ * Every fact a reader found that no combined fact covers yet is added back, with its own source,
+ * so nothing from the designer's work gets lost on the way to the case study.
+ */
+export function completeFacts(a: Pick<Analysis, "facts" | "items"> & Partial<Pick<Analysis, "offTopic" | "issues">>): Finding[] {
+  // Items about another project stay out: the analyst lists them, or an issue says so
+  const off = new Set(a.offTopic ?? []);
+  for (const i of a.issues ?? [])
+    if (i.sources.length === 1 && /different project|another project|unrelated project|not about this project/i.test(i.text)) off.add(i.sources[0].item);
+  const facts = a.facts.filter((f) => !f.sources.length || f.sources.some((x) => !off.has(x.item)));
+  let next = facts.reduce((n, f) => Math.max(n, Number(f.id.slice(1)) || 0), 0);
+  for (const item of a.items) {
+    if (off.has(item.alias)) continue;
+    for (const f of item.facts) {
+      if (!f.text.trim()) continue;
+      const same = facts.find((x) => overlap(x.text, f.text) >= 0.6);
+      const source = { item: item.alias, where: f.where };
+      if (same) {
+        if (!same.sources.some((s) => s.item === source.item && s.where === source.where) && same.sources.length < 4) same.sources = [...same.sources, source];
+        continue;
+      }
+      next += 1;
+      facts.push({ id: `F${next}`, topic: f.topic, text: f.text, sources: [source] });
+    }
+  }
+  return facts;
 }
