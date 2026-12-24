@@ -40,9 +40,9 @@ export default function PracticeBadge() {
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className={`inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-xs font-semibold transition hover:bg-accent/50 ${focusRing}`}
+        className={`inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-white px-3 text-xs font-medium text-muted transition hover:text-foreground ${focusRing}`}
       >
-        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
+        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand" />
         Practice mode
       </button>
       {open && (

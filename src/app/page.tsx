@@ -1,5 +1,6 @@
 "use client";
 
+import Title from "@/components/Title";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import AppHeader from "@/components/AppHeader";
@@ -35,8 +36,8 @@ export default function ProjectsHome() {
           <EmptyState />
         ) : (
           <>
-            <h1 className="text-3xl font-semibold tracking-tight">Your projects</h1>
-            <p className="mt-2 text-base text-muted">
+            <Title quiet="pick up where you left off">Your projects</Title>
+            <p className="mt-4 text-base text-muted">
               Saved in this browser only. Export a case study to keep a copy.
             </p>
             <ul className="mt-10 space-y-3">
@@ -53,26 +54,31 @@ export default function ProjectsHome() {
 
 function EmptyState() {
   return (
-    <section className="mx-auto max-w-2xl pt-6 text-center">
-      <p className="text-sm font-medium text-muted">For UX students and junior designers</p>
-      <h1 className="mt-3 text-[44px] font-semibold leading-[1.1] tracking-tight">
-        Turn your project into an honest case study
+    <section className="mx-auto max-w-3xl pt-4 text-center">
+      <p className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3.5 py-1.5 text-[13px] text-muted shadow-soft">
+        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand" />
+        Honest case studies for UX designers
+      </p>
+      <h1 className="display mt-7 text-[56px] sm:text-[76px]">
+        Case studies,
+        <span className="block text-quiet">told true.</span>
       </h1>
-      <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-muted">
-        Upload your screenshots and notes, answer a few questions, and get a structured draft where
-        every claim is backed by your own material.
+      <p className="mx-auto mt-7 max-w-xl text-lg leading-relaxed text-muted">
+        Drop in your screenshots and notes, answer a few questions, and Vera writes a beautiful case
+        study where every claim is backed by your own work.
       </p>
       <Link href="/new" className={`${btnPrimary} mt-9`}>
         Start your first project
+        <span aria-hidden>→</span>
       </Link>
 
       {/* What you get: an honest draft that becomes a finished case study */}
       <figure
-        className="relative mx-auto mt-16 grid max-w-2xl gap-4 text-left sm:block sm:h-[380px]"
+        className="relative mx-auto mt-20 grid max-w-2xl gap-4 text-left sm:block sm:h-[380px]"
         aria-label="Example: a draft with sources becomes a finished case study"
       >
         {/* finished case study (editorial layout) */}
-        <div className="card overflow-hidden bg-[#fbf8f3] p-5 shadow-lift sm:absolute sm:right-0 sm:top-0 sm:w-[60%] sm:rotate-[2deg]">
+        <div className="card overflow-hidden bg-[#fbf8f3] p-5 shadow-lift sm:absolute sm:right-0 sm:top-0 sm:w-[60%] sm:rotate-[1.5deg]">
           <div className="flex justify-between text-[10px] uppercase tracking-[0.12em] text-muted">
             <span>Case study</span>
             <span>Oct – Dec 2026</span>
@@ -100,7 +106,7 @@ function EmptyState() {
         </div>
 
         {/* the draft, with sources and a flag */}
-        <div className="card p-5 shadow-lift sm:absolute sm:bottom-0 sm:left-0 sm:w-[58%] sm:-rotate-[1.5deg]">
+        <div className="card p-5 shadow-lift sm:absolute sm:bottom-0 sm:left-0 sm:w-[58%] sm:-rotate-[1deg]">
           <p className="text-xs font-semibold uppercase tracking-wider text-muted">Your draft · Process</p>
           <p className="mt-3 text-[15px] leading-relaxed">
             I tested the new booking flow with five classmates.
@@ -123,18 +129,23 @@ function EmptyState() {
         becomes a case study worth showing.
       </p>
 
-      <ol className="mx-auto mt-16 grid max-w-xl gap-3 text-left sm:grid-cols-3">
+      <ol className="mx-auto mt-20 grid max-w-3xl gap-4 text-left sm:grid-cols-3">
         {[
-          ["1", "Upload", "Images and notes you already have"],
-          ["2", "Answer", "One question at a time, skip anything"],
-          ["3", "Review", "Fix the gaps, then export"],
-        ].map(([n, title, text]) => (
-          <li key={n} className="rounded-2xl bg-surface p-4">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-sm font-semibold">
-              {n}
-            </span>
-            <p className="mt-3 text-[15px] font-semibold">{title}</p>
-            <p className="mt-1 text-sm leading-snug text-muted">{text}</p>
+          ["01", "Upload", "Screenshots and notes you already have.", "M12 16V4M6 10l6-6 6 6M4 20h16"],
+          ["02", "Answer", "One question at a time. Skip anything you don’t know.", "M4 5h16v11H9l-5 4z"],
+          ["03", "Show it", "Review the evidence, make it visual, export.", "M5 12l4 4 10-10"],
+        ].map(([n, title, text, icon]) => (
+          <li key={n} className="card p-6">
+            <div className="flex items-start justify-between">
+              <span aria-hidden className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={icon} />
+                </svg>
+              </span>
+              <span className="display text-[34px] text-line">{n}</span>
+            </div>
+            <h2 className="mt-6 text-[17px]">{title}</h2>
+            <p className="mt-1.5 text-[15px] leading-snug text-muted">{text}</p>
           </li>
         ))}
       </ol>

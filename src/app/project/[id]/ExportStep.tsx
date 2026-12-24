@@ -1,5 +1,6 @@
 "use client";
 
+import Title from "@/components/Title";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSmallDark, focusRing } from "@/components/ui";
 import { addAnswer, getDraft, listAnswers, listMaterials, saveAnswer, saveDraft } from "@/lib/db";
@@ -13,11 +14,16 @@ import {
   type Sentence,
   type SourcePayload,
   type SourceRef,
+  type Visual,
 } from "@/lib/draft";
 import type { ChatTurn, EditResult } from "@/lib/ai/editor";
+import type { SectionPlan } from "@/lib/ai/visualizer";
+import type { ArtKind } from "@/lib/art";
+import VisualsPanel, { drawFor, GalleryPanel } from "./VisualsPanel";
 import {
   buildCaseStudy,
   download,
+  KIND,
   LAYOUTS,
   sectionOrder,
   slug,
@@ -44,6 +50,9 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
   const [materials, setMaterials] = useState<Material[]>([]);
   const [study, setStudy] = useState<CaseStudy | null>(null);
   const [done, setDone] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null); // section whose visuals are open, or "gallery"
+  const [visualizing, setVisualizing] = useState<string | null>(null);
+  const [visualError, setVisualError] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([getDraft(project.id), listAnswers(project.id), listMaterials(project.id)]).then(
@@ -70,9 +79,87 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
   const html = useMemo(() => (study ? toHtml(study, look, layout) : ""), [study, look, layout]);
   const name = slug(project.name) || "case-study";
 
-  async function update(patch: Partial<Draft>) {
-    if (!draft) return;
-    setDraft(await saveDraft({ ...draft, ...patch }));
+  // Always build on the newest draft, even while slow AI work is still running
+  const latest = useRef<Draft | null | undefined>(draft);
+  useEffect(() => {
+    latest.current = draft;
+  }, [draft]);
+
+  // Saves run one after another, each on top of the one before, so parallel AI results never overwrite each other
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  function update(patch: Partial<Draft> | ((d: Draft) => Partial<Draft>)) {
+    const run = queue.current.then(async () => {
+      const base = latest.current;
+      if (!base) return;
+      const next = await saveDraft({ ...base, ...(typeof patch === "function" ? patch(base) : patch) });
+      latest.current = next;
+      setDraft(next);
+    });
+    queue.current = run.catch(() => {});
+    return run;
+  }
+
+  function setVisual(key: string, visual: Visual) {
+    return update((d) => ({ visuals: { ...(d.visuals ?? {}), [key]: visual } }));
+  }
+
+  // "Make it visual": headlines, process steps and an illustration for every section
+  async function makeVisual() {
+    const base = latest.current;
+    if (!base) return;
+    setVisualizing("Reading your sections…");
+    try {
+      const sections = visibleSections(base)
+        .map((s) => ({
+          key: s.key,
+          label: s.label,
+          kind: KIND[s.key] ?? "intro",
+          sentences: (base.sections[s.key] ?? []).filter((x) => !x.placeholder).map((x) => x.text),
+        }))
+        .filter((s) => s.sentences.length);
+      const res = await fetch("/api/visualize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: { name: project.name, role: project.role, timeframe: project.timeframe }, sections }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      const plans: SectionPlan[] = data.sections;
+      const visuals = { ...(base.visuals ?? {}) };
+      for (const p of plans) {
+        const old = visuals[p.key] ?? {};
+        visuals[p.key] = {
+          ...old,
+          headline: p.headline || old.headline,
+          steps: p.steps.length >= 2 ? p.steps : old.steps,
+        };
+      }
+      await update((d) => {
+        const merged = { ...(d.visuals ?? {}) };
+        for (const p of plans) merged[p.key] = { ...(merged[p.key] ?? {}), headline: visuals[p.key].headline, steps: visuals[p.key].steps };
+        return { visuals: merged };
+      });
+      // Illustrations, drawn side by side. The designer's own uploads are kept.
+      let drawn = 0;
+      const todo = plans.filter((p) => visuals[p.key]?.illustration?.kind !== "image");
+      setVisualizing(`Drawing illustrations… 0 of ${todo.length}`);
+      await Promise.all(
+        todo.map(async (p) => {
+          const kind = (KIND[p.key] ?? "intro") as ArtKind;
+          const illustration = await drawFor(p.scene, kind).catch(() => null);
+          drawn += 1;
+          setVisualizing(`Drawing illustrations… ${drawn} of ${todo.length}`);
+          if (!illustration) return;
+          await update((d) => ({
+            visuals: { ...(d.visuals ?? {}), [p.key]: { ...(d.visuals?.[p.key] ?? {}), illustration } },
+          }));
+        }),
+      );
+    } catch (e) {
+      setVisualError(e instanceof Error && e.message ? e.message : "Couldn’t make it visual. Please try again.");
+    } finally {
+      setVisualizing(null);
+    }
   }
 
   if (draft === undefined) return <Heading />;
@@ -169,13 +256,61 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
       )}
       {done && (
         <p role="status" className="mt-4 text-sm font-medium">
-          ✓ Downloaded. Keep it as your backup: CaseProof only saves projects in this browser.
+          ✓ Downloaded. Keep it as your backup: Vera only saves projects in this browser.
         </p>
       )}
 
-      <div className="mt-8 grid gap-6 xl:grid-cols-[230px_minmax(0,1fr)_340px]">
+      <div
+        className={`mt-8 grid gap-6 ${editing ? "xl:grid-cols-[300px_minmax(0,1fr)_340px]" : "xl:grid-cols-[240px_minmax(0,1fr)_340px]"}`}
+      >
         {/* Left: outline and look */}
-        <div className="space-y-6 xl:sticky xl:top-24 xl:self-start">
+        <div className="space-y-6 xl:sticky xl:top-24 xl:max-h-[calc(100vh-8rem)] xl:self-start xl:overflow-y-auto xl:pb-1">
+          {editing === "gallery" ? (
+            <GalleryPanel
+              draft={draft}
+              materials={materials}
+              inSections={(study?.sections ?? []).flatMap((x) => x.figures.map((f) => f.material.id)).concat(study?.cover ? [study.cover.material.id] : [])}
+              onHidden={(hiddenImages) => update({ hiddenImages })}
+              onBack={() => setEditing(null)}
+            />
+          ) : editing ? (
+            <VisualsPanel
+              key={editing}
+              draft={draft}
+              sectionKey={editing}
+              label={labelFor(draft, editing)}
+              materials={materials}
+              look={look}
+              onChange={(v) => setVisual(editing, v)}
+              onBack={() => setEditing(null)}
+            />
+          ) : (
+            <>
+          <div className="card p-4">
+            <p className="px-2 text-sm font-semibold">Visuals</p>
+            <p className="mt-0.5 px-2 text-xs text-muted">Headlines, your process as steps, and an illustration per section</p>
+            <button
+              type="button"
+              disabled={visualizing !== null}
+              onClick={() => {
+                setVisualError(null);
+                makeVisual();
+              }}
+              className={`${btnSmallDark} mt-3 w-full gap-1.5 disabled:cursor-wait disabled:bg-line disabled:text-muted`}
+            >
+              <span aria-hidden>✦</span> {visualizing ? "Working…" : "Make it visual"}
+            </button>
+            {visualizing && (
+              <p className="mt-2 px-1 text-xs text-muted" aria-live="polite">
+                {visualizing}
+              </p>
+            )}
+            {visualError && (
+              <p role="alert" className="mt-2 rounded-lg bg-accent-soft px-2 py-1.5 text-xs">
+                {visualError}
+              </p>
+            )}
+          </div>
           <Outline
             draft={draft}
             onReorder={(order) => {
@@ -186,6 +321,8 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
             onRemove={(key) => update({ hidden: [...(draft.hidden ?? []), key] })}
             onRestore={(key) => update({ hidden: (draft.hidden ?? []).filter((k) => k !== key) })}
             onAdd={addSection}
+            onEdit={setEditing}
+            hasGallery={(study?.gallery.length ?? 0) > 0 || (draft.hiddenImages ?? []).length > 0}
           />
           <LayoutPicker value={layout} onChange={(key) => update({ layout: key })} />
           <LookPicker value={look.key} onChange={(key) => update({ theme: key })} />
@@ -194,10 +331,12 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
             value={draft.cover ?? ""}
             onChange={(cover) => update({ cover })}
           />
+            </>
+          )}
         </div>
 
         {/* Middle: live preview */}
-        <Preview html={html} />
+        <Preview html={html} focus={editing} />
 
         {/* Right: AI chat */}
         <Chat
@@ -216,8 +355,8 @@ export default function ExportStep({ project, onBack }: { project: Project; onBa
 function Heading() {
   return (
     <div className="max-w-2xl">
-      <h1 className="text-3xl font-semibold tracking-tight">Preview and export</h1>
-      <p className="mt-2 text-base leading-relaxed text-muted">
+      <Title quiet="make it yours">Preview and export</Title>
+      <p className="mt-4 text-base leading-relaxed text-muted">
         Drag sections into your order, pick a look, and ask the AI for changes. It only uses what you’ve
         told it.
       </p>
@@ -232,12 +371,16 @@ function Outline({
   onRemove,
   onRestore,
   onAdd,
+  onEdit,
+  hasGallery,
 }: {
   draft: Draft;
   onReorder: (order: string[]) => void;
   onRemove: (key: string) => void;
   onRestore: (key: string) => void;
   onAdd: (label: string, text: string) => Promise<void>;
+  onEdit: (key: string) => void;
+  hasGallery: boolean;
 }) {
   const [local, setOrder] = useState<string[] | null>(null); // order while you're moving things
   const [dragging, setDragging] = useState<string | null>(null);
@@ -301,7 +444,23 @@ function Outline({
               {label(key)}
             </span>
             {!hasText(key) && <span className="text-[11px] text-muted">empty</span>}
+            {draft.visuals?.[key]?.illustration && (
+              <span aria-label="has illustration" title="Has an illustration" className="h-1.5 w-1.5 rounded-full bg-accent" />
+            )}
             <span className="absolute inset-y-1 right-1 flex items-center rounded-lg bg-surface opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+              <button
+                type="button"
+                aria-label={`Visuals for ${label(key)}`}
+                title="Headline, illustration, steps, screenshots"
+                onClick={() => onEdit(key)}
+                className={iconBtn}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <rect x="3" y="3" width="18" height="18" rx="3" />
+                  <circle cx="9" cy="9" r="2" />
+                  <path d="M21 15l-5-5L5 21" />
+                </svg>
+              </button>
               <button
                 type="button"
                 disabled={i === 0}
@@ -348,6 +507,18 @@ function Outline({
         ))}
       </ol>
 
+      {hasGallery && (
+        <button
+          type="button"
+          onClick={() => onEdit("gallery")}
+          className={`mt-1 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-[15px] transition hover:bg-surface ${focusRing}`}
+        >
+          <span aria-hidden className="w-[12px]" />
+          <span className="w-5 text-xs font-semibold text-muted">+</span>
+          <span className="flex-1">Gallery</span>
+          <span className="text-xs text-muted">Edit</span>
+        </button>
+      )}
       {adding ? (
         <AddSectionForm
           onCancel={() => setAdding(false)}
@@ -600,9 +771,16 @@ function LookPicker({ value, onChange }: { value: string; onChange: (key: string
 }
 
 /* ---------- Live preview (keeps its scroll position when the page updates) ---------- */
-function Preview({ html }: { html: string }) {
+function Preview({ html, focus }: { html: string; focus: string | null }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const scroll = useRef(0);
+
+  // Jump to the section whose visuals are open
+  useEffect(() => {
+    if (!focus) return;
+    const doc = frame.current?.contentDocument;
+    doc?.getElementById(`s-${focus}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [focus]);
 
   useEffect(() => {
     const win = frame.current?.contentWindow;

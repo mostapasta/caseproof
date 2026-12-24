@@ -5,7 +5,7 @@ import { SECTIONS, SECTION_KEYS, type SectionKey } from "@/lib/sections";
 import type { ProjectPayload, Sentence, SourcePayload, SourceRef } from "@/lib/draft";
 import { askJson, isPractice, WRITING_MODEL } from "./client";
 
-const SYSTEM = `You are the drafter inside CaseProof, a tool that helps UX designers write honest portfolio case studies.
+const SYSTEM = `You are the drafter inside Vera, a tool that helps UX designers write honest portfolio case studies.
 
 Write a case study draft in six sections: ${SECTIONS.map((s) => `${s.key} (${s.label})`).join(", ")}.
 

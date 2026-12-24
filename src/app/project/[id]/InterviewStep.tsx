@@ -1,5 +1,6 @@
 "use client";
 
+import Title from "@/components/Title";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "@/components/ui";
 import { addAnswer, listAnswers, listMaterials, saveAnswer } from "@/lib/db";
@@ -179,9 +180,9 @@ export default function InterviewStep({
 
   return (
     <section>
-      <h1 className="text-3xl font-semibold tracking-tight">Tell the story behind it</h1>
-      <p className="mt-2 max-w-2xl text-base leading-relaxed text-muted">
-        Answer in your own words. If you don’t know, skip it: CaseProof never fills in gaps for you.
+      <Title quiet="one question at a time">Tell the story</Title>
+      <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted">
+        Answer in your own words. If you don’t know, skip it: Vera never fills in gaps for you.
       </p>
 
       {/* Progress: one segment per question */}
@@ -203,7 +204,7 @@ export default function InterviewStep({
                     ? "bg-foreground/25"
                     : "bg-foreground"
                   : i === done.length && !finished
-                    ? "bg-accent"
+                    ? "bg-brand"
                     : "bg-line"
               }`}
             />

@@ -1,15 +1,24 @@
 @import "tailwindcss";
 
-/* CaseProof design tokens – minimal, calm, one accent */
+/*
+  Vera design system – calm, warm, modern.
+  Linen canvas, white cards, graphite ink, one warm brand colour (Ember).
+  Honey is kept for one meaning only: "this needs evidence".
+*/
 :root {
   --background: #ffffff;
-  --canvas: #f8f8f5; /* the page behind white cards */
-  --foreground: #16181d;
-  --surface: #f2f2ee;
-  --line: #e5e5df;
-  --muted: #5b6070;
-  --accent: #fcd430;
-  --accent-soft: #fff5c7;
+  --canvas: #f6f4ef; /* Linen */
+  --foreground: #1b1a18; /* Graphite */
+  --surface: #f0ede6; /* Mist */
+  --line: #e8e4dc; /* Stone */
+  --muted: #6e6a62; /* Pebble */
+  --quiet: #8f8a80; /* second line of two-tone headlines */
+  --brand: #e5603b; /* Ember */
+  --brand-soft: #fce9e2;
+  --accent: #f2c14e; /* Honey: missing evidence */
+  --accent-soft: #fbf2d6;
+  --moss: #3e7a57; /* Moss: backed by evidence */
+  --moss-soft: #e4efe7;
 }
 
 @theme inline {
@@ -19,43 +28,63 @@
   --color-surface: var(--surface);
   --color-line: var(--line);
   --color-muted: var(--muted);
+  --color-quiet: var(--quiet);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
-  --font-sans: "Inter Variable", Arial, Helvetica, sans-serif;
-  --shadow-soft: 0 1px 2px rgba(22, 24, 29, 0.04), 0 12px 32px -20px rgba(22, 24, 29, 0.18);
-  --shadow-lift: 0 2px 4px rgba(22, 24, 29, 0.04), 0 24px 48px -24px rgba(22, 24, 29, 0.28);
+  --color-moss: var(--moss);
+  --color-moss-soft: var(--moss-soft);
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Sora Variable", "Inter Variable", -apple-system, sans-serif;
+  --shadow-soft: 0 1px 2px rgba(27, 26, 24, 0.04), 0 12px 32px -20px rgba(27, 26, 24, 0.16);
+  --shadow-lift: 0 2px 6px rgba(27, 26, 24, 0.04), 0 28px 56px -28px rgba(27, 26, 24, 0.26);
 }
 
-/* A white card on the canvas: the one surface every screen is built from */
+/* A white card on the linen canvas: the one surface every screen is built from */
 @utility card {
-  border-radius: 1.5rem;
+  border-radius: 1.75rem;
   border: 1px solid var(--line);
   background: #ffffff;
   box-shadow: var(--shadow-soft);
 }
 
-body {
-  background: var(--canvas);
-  color: var(--foreground);
-  font-family: "Inter Variable", Arial, Helvetica, sans-serif;
-  font-feature-settings: "cv11", "ss01";
-  -webkit-font-smoothing: antialiased;
+/* Big, light display headlines (two-tone: ink, then a quieter second line) */
+@utility display {
+  font-family: var(--font-display);
+  font-weight: 300;
+  letter-spacing: -0.035em;
+  line-height: 1.04;
 }
 
-h1,
-h2 {
-  letter-spacing: -0.022em;
-}
-
-::selection {
-  background: var(--accent-soft);
-}
-
-/* Fields sit on white, so they read as fields on the tinted canvas */
 @layer base {
+  body {
+    background: var(--canvas);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+  }
+  h1 {
+    font-weight: 400;
+  }
+  h2,
+  h3 {
+    font-weight: 500;
+  }
+  /* Fields sit on white, so they read as fields on the canvas */
   input,
   textarea,
   select {
     background-color: #ffffff;
+  }
+  ::selection {
+    background: var(--brand-soft);
   }
 }

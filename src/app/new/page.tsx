@@ -1,5 +1,6 @@
 "use client";
 
+import Title from "@/components/Title";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -54,9 +55,7 @@ export default function NewProject() {
 
       <main className="mx-auto w-full max-w-xl flex-1 px-6 py-16">
         <p className="text-sm font-medium text-muted">New project</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Which project are we writing up?
-        </h1>
+        <Title className="mt-2" quiet="are we writing up?">Which project</Title>
         <p className="mt-3 text-base leading-relaxed text-muted">
           Three basics so the case study starts with the right context. You can
           change them later.

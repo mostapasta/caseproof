@@ -1,6 +1,7 @@
 // Turns a draft into a finished case study: a single web page (images inside) or Markdown + images in a .zip.
 // Runs in the browser. No libraries needed.
-import { visibleSections, type Draft } from "./draft";
+import { visibleSections, type Draft, type Illustration } from "./draft";
+import { recolor, svgDataUrl } from "./art";
 import { theme, type Theme } from "./themes";
 import type { Material, Project } from "./types";
 
@@ -25,6 +26,9 @@ export type StudySection = {
   text: string;
   sentences: string[];
   figures: Figure[];
+  headline: string;
+  steps: { title: string; text: string }[];
+  illustration: Illustration | null;
 };
 export type CaseStudy = {
   title: string;
@@ -87,18 +91,29 @@ export async function buildCaseStudy(project: Project, draft: Draft, materials: 
     const sentences = (draft.sections[key] ?? []).filter((s) => !s.placeholder && s.text.trim());
     if (sentences.length === 0) continue;
     const figures: Figure[] = [];
-    for (const s of sentences) {
-      for (const ref of s.sources) {
-        const [kind, id] = ref.split(":");
-        if (kind !== "material" || used.has(id)) continue;
-        const material = images.find((m) => m.id === id);
-        if (!material) continue;
-        used.add(id);
-        figures.push(await figureOf(material));
-      }
+    const visual = draft.visuals?.[key];
+    const hidden = new Set(draft.hiddenImages ?? []);
+    const wanted = visual?.images
+      ? visual.images
+      : sentences.flatMap((s) => s.sources.filter((r) => r.startsWith("material:")).map((r) => r.slice(9)));
+    for (const id of wanted) {
+      if (used.has(id) || (!visual?.images && hidden.has(id))) continue;
+      const material = images.find((m) => m.id === id);
+      if (!material) continue;
+      used.add(id);
+      figures.push(await figureOf(material));
     }
     const list = sentences.map((s) => s.text.trim());
-    sections.push({ key, label, text: list.join(" "), sentences: list, figures });
+    sections.push({
+      key,
+      label,
+      text: list.join(" "),
+      sentences: list,
+      figures,
+      headline: visual?.headline?.trim() ?? "",
+      steps: visual?.steps ?? [],
+      illustration: visual?.illustration ?? null,
+    });
   }
 
   // Tagline: the first sentence of the opening section (the designer's own words), moved up into the hero
@@ -106,12 +121,14 @@ export async function buildCaseStudy(project: Project, draft: Draft, materials: 
   if (sections[0]) {
     sections[0].sentences = sections[0].sentences.slice(1);
     sections[0].text = sections[0].sentences.join(" ");
-    if (sections[0].sentences.length === 0 && sections[0].figures.length === 0) sections.shift();
+    if (sections[0].sentences.length === 0 && sections[0].figures.length === 0 && !sections[0].illustration)
+      sections.shift();
   }
 
   // Gallery: screenshots that no sentence points to still belong in the case study
   const gallery: Figure[] = [];
-  for (const m of images) if (!used.has(m.id)) gallery.push(await figureOf(m));
+  const hiddenAll = new Set(draft.hiddenImages ?? []);
+  for (const m of images) if (!used.has(m.id) && !hiddenAll.has(m.id)) gallery.push(await figureOf(m));
   return {
     title: project.name,
     meta: [project.role, project.timeframe].filter(Boolean).join(" · "),
@@ -135,7 +152,7 @@ export function frameFor(width: number, height: number): Frame {
 
 // How each kind of section is laid out
 type Kind = "intro" | "statement" | "steps" | "cards" | "highlight" | "list";
-const KIND: Record<string, Kind> = {
+export const KIND: Record<string, Kind> = {
   context: "intro",
   problem: "statement",
   process: "steps",
@@ -178,6 +195,17 @@ export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "edit
     return `<div class="figs">${out.join("")}</div>`;
   };
 
+  const illo = (s: StudySection) => {
+    const il = s.illustration;
+    if (!il) return "";
+    const src = il.kind === "svg" ? svgDataUrl(recolor(il.svg, t)) : il.dataUrl;
+    return `<div class="illo"><img src="${src}" alt="Illustration" loading="lazy"></div>`;
+  };
+  const flow = (s: StudySection) =>
+    `<ol class="flow">${s.steps
+      .map((x, i) => `<li><span class="fn">${pad(i + 1)}</span><h3>${esc(x.title)}</h3><p>${esc(x.text)}</p></li>`)
+      .join("")}</ol>`;
+
   const content = (s: StudySection, kind: Kind) => {
     const many = s.sentences.length > 1;
     if (kind === "statement") return `<p class="statement">${esc(s.text)}</p>`;
@@ -194,13 +222,17 @@ export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "edit
   const sections = cs.sections
     .map((s, i) => {
       const kind = KIND[s.key] ?? "intro";
-      const num = layout === "editorial" ? `${pad(i + 1)}/${pad(total)}` : pad(i + 1);
+      const num = layout === "editorial" ? `${pad(i + 1)}/${pad(total)} · ${esc(s.label)}` : esc(s.label);
+      const hasFlow = s.steps.length >= 2;
+      const title = s.headline || s.label;
       const inner = `
-        <div class="head"><p class="num">${num}</p><h2>${esc(s.label)}</h2></div>
-        <div class="body">${s.sentences.length ? content(s, kind) : ""}</div>`;
+        <div class="head"><p class="num">${num}</p><h2>${esc(title)}</h2>${layout === "editorial" ? illo(s) : ""}</div>
+        <div class="body">${s.sentences.length && !hasFlow ? content(s, kind) : ""}${
+          hasFlow ? `<p class="lead">${esc(s.sentences[0] ?? "")}</p>` : ""
+        }${layout === "minimal" ? illo(s) : ""}</div>${hasFlow ? `<div class="flow-wrap">${flow(s)}</div>` : ""}`;
       const panel = kind === "highlight";
       return `
-  <section class="sec k-${kind}${panel ? " panel" : ""}">
+  <section id="s-${esc(s.key)}" class="sec k-${kind}${panel ? " panel" : ""}">
     <div class="wrap">
       ${panel ? `<div class="panel-box"><div class="grid">${inner}</div>${figures(s.figures)}</div>` : `<div class="grid">${inner}</div>${figures(s.figures)}`}
     </div>
@@ -296,7 +328,6 @@ export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "edit
   .num { font-size: 13px; font-weight: 500; letter-spacing: 0.06em; color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 10px; }
   .editorial h2 { font-weight: 400; font-size: clamp(34px, 4.6vw, 60px); line-height: 1.02; letter-spacing: -0.03em; }
   .minimal h2 { font-weight: 800; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.05; letter-spacing: -0.025em; margin-bottom: 24px; }
-  .minimal .num { display: none; }
   .lead { font-size: 19px; line-height: 1.7; }
   .statement { font-family: var(--display); font-size: clamp(24px, 2.8vw, 34px); line-height: 1.3; letter-spacing: -0.015em; }
   .minimal .statement { font-family: Inter, sans-serif; font-weight: 500; }
@@ -340,6 +371,28 @@ export function toHtml(cs: CaseStudy, t: Theme = theme(), layout: Layout = "edit
   figcaption { color: var(--muted); font-size: 14px; margin-top: 12px; }
   .panel-box figcaption { color: color-mix(in srgb, var(--panel-fg) 60%, transparent); }
 
+  /* Section label as a pill (minimal) and headline */
+  .minimal .num { display: inline-block; padding: 5px 12px; border-radius: 99px; background: var(--s0); color: var(--fg);
+    font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 18px; }
+  .panel-box .num { background: transparent; padding: 0; }
+  .editorial .num { text-transform: uppercase; }
+
+  /* Illustration beside the headline (editorial) or under the text (minimal) */
+  .illo { margin-top: 28px; border-radius: clamp(18px, 2vw, 28px); overflow: hidden; background: var(--s0); }
+  .illo img { display: block; width: 100%; height: auto; max-height: 440px; object-fit: contain; }
+  .editorial .illo { max-width: 420px; }
+  .minimal .illo { margin-top: 32px; }
+
+  /* The process as numbered columns */
+  .flow-wrap { grid-column: 1 / -1; }
+  .flow { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: clamp(16px, 2.4vw, 28px); }
+  .flow li { border-top: 2px solid var(--fg); padding-top: 14px; }
+  .fn { display: block; font-family: var(--display); font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .flow h3 { font-family: var(--display); font-size: 22px; line-height: 1.15; letter-spacing: -0.01em; margin: 10px 0 8px; font-weight: ${layout === "editorial" ? 400 : 700}; }
+  .flow p { font-size: 16px; line-height: 1.55; color: var(--muted); }
+  .minimal .flow-wrap { max-width: 780px; margin: 32px auto 0; }
+  .editorial .flow-wrap { margin-top: 24px; }
+
   footer { margin-top: clamp(72px, 10vw, 128px); padding: 28px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
   footer .wrap { display: flex; justify-content: space-between; gap: 16px; }
   footer a { color: inherit; }
@@ -357,7 +410,7 @@ ${hero}
 <main>${sections}${
     cs.gallery.length
       ? `
-  <section class="sec k-gallery">
+  <section id="s-gallery" class="sec k-gallery">
     <div class="wrap">
       <div class="grid"><div class="head"><h2>Gallery</h2></div><div class="body"></div></div>
       ${figures(cs.gallery)}
@@ -366,12 +419,14 @@ ${hero}
       : ""
   }
 </main>
-<footer><div class="wrap"><span>${esc(cs.title)}</span><a href="#">Back to top ↑</a></div></footer>
+<footer><div class="wrap"><span>${esc(cs.title)}</span><span>Written with Vera · <a href="#">Back to top ↑</a></span></div></footer>
 </body>
 </html>`;
 }
 
 /* ---------- Markdown ---------- */
+const illoFile = (i: number) => `images/illustration-${String(i + 1).padStart(2, "0")}.png`;
+
 export function toMarkdown(cs: CaseStudy): string {
   const img = (f: Figure) => {
     const alt = (f.material.caption || f.material.name).replace(/[[\]]/g, "");
@@ -381,11 +436,16 @@ export function toMarkdown(cs: CaseStudy): string {
   if (cs.meta) parts.push(`*${cs.meta}*`);
   if (cs.tagline) parts.push(`> ${cs.tagline}`);
   if (cs.cover) parts.push(img(cs.cover));
-  for (const s of cs.sections) {
-    parts.push(`## ${s.label}`);
-    if (s.text) parts.push(s.text);
+  cs.sections.forEach((s, i) => {
+    parts.push(`## ${s.headline || s.label}`);
+    if (s.headline) parts.push(`*${s.label}*`);
+    if (s.illustration) parts.push(`![Illustration](${illoFile(i)})`);
+    if (s.steps.length >= 2) {
+      if (s.sentences[0]) parts.push(s.sentences[0]);
+      parts.push(s.steps.map((x, n) => `${n + 1}. **${x.title}** – ${x.text}`).join("\n"));
+    } else if (s.text) parts.push(s.text);
     for (const f of s.figures) parts.push(img(f));
-  }
+  });
   if (cs.gallery.length) parts.push("## Gallery", ...cs.gallery.map(img));
   return parts.join("\n\n") + "\n";
 }
@@ -397,16 +457,32 @@ export async function toMarkdownZip(cs: CaseStudy, t: Theme = theme()): Promise<
     { name: `${folder}/case-study.md`, data: new TextEncoder().encode(toMarkdown(cs)) },
   ];
   const all = [...(cs.cover ? [cs.cover] : []), ...cs.sections.flatMap((x) => x.figures), ...cs.gallery];
-  {
-    for (const f of all) {
-      const png = await renderFramed(f, t);
-      files.push({
-        name: `${folder}/${f.file.replace(/\.(jpg|png)$/, ".png")}`,
-        data: new Uint8Array(await png.arrayBuffer()),
-      });
-    }
+  for (const f of all) {
+    const png = await renderFramed(f, t);
+    files.push({ name: `${folder}/${f.file.replace(/\.(jpg|png)$/, ".png")}`, data: new Uint8Array(await png.arrayBuffer()) });
+  }
+  for (const [i, s] of cs.sections.entries()) {
+    const il = s.illustration;
+    if (!il) continue;
+    const src = il.kind === "svg" ? svgDataUrl(recolor(il.svg, t)) : il.dataUrl;
+    const png = await rasterize(src, 1280);
+    files.push({ name: `${folder}/${illoFile(i)}`, data: new Uint8Array(await png.arrayBuffer()) });
   }
   return zip(files);
+}
+
+/** Draws an image (SVG or picture) into a PNG of the given width. */
+async function rasterize(src: string, width: number): Promise<Blob> {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const w = width;
+  const h = Math.round((w * (img.naturalHeight || 3)) / (img.naturalWidth || 4));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext("2d")!.drawImage(img, 0, 0, w, h);
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b!), "image/png"));
 }
 
 /** Draws the framed image (stage + phone/browser/card) into a PNG, matching the web page. */

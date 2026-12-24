@@ -32,7 +32,7 @@ export type EditResult = {
   edits: Edit[];
 };
 
-const SYSTEM = `You are the editor inside CaseProof, a tool for honest UX portfolio case studies. You chat with the designer beside a live preview of their case study and change it when they ask.
+const SYSTEM = `You are the editor inside Vera, a tool for honest UX portfolio case studies. You chat with the designer beside a live preview of their case study and change it when they ask.
 
 You get the case study (sentences with ids like S3 and their sources), the designer's sources (interview answers A1…, material M1…), open evidence flags, and the chat.
 

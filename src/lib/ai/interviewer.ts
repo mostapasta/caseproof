@@ -21,7 +21,7 @@ export type NextQuestion = {
   options: string[];
 };
 
-const SYSTEM = `You are the interviewer inside CaseProof, a tool that helps UX designers write honest portfolio case studies.
+const SYSTEM = `You are the interviewer inside Vera, a tool that helps UX designers write honest portfolio case studies.
 
 Your job: ask the designer the next single question, so that their answers can later fill six case study sections: ${SECTION_KEYS.map(sectionLabel).join(", ")}.
 

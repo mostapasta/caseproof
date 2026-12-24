@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/inter";
+import "@fontsource-variable/sora";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CaseProof",
-  description: "Evidence-first case studies for UX designers",
+  title: "Vera · Case studies, told true",
+  description: "Vera turns your screenshots and notes into an honest, beautiful UX case study. Every claim backed by your own work.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

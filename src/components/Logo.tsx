@@ -1,10 +1,21 @@
-// The CaseProof mark: a dark tile with a yellow tick – "proven".
-export default function Logo({ size = 26 }: { size?: number }) {
+// The Vera mark: an Ember tile whose "V" is also a tick – the work, verified.
+export default function Logo({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden>
-      <rect width="28" height="28" rx="8" fill="#16181d" />
-      <path d="M8 9.5h8M8 13.5h5" stroke="#ffffff" strokeOpacity="0.45" strokeWidth="2" strokeLinecap="round" />
-      <path d="M11.5 19l3 3 6-7" fill="none" stroke="#fcd430" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
+      <rect width="32" height="32" rx="9.5" fill="#e5603b" />
+      <path d="M9.2 12.2l5.3 9.6c.6 1.1 2.1 1.1 2.7 0L23 11" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+// The wordmark: lowercase, set in Sora, next to the mark
+export function Wordmark({ size = 28 }: { size?: number }) {
+  return (
+    <span className="flex items-center gap-2.5">
+      <Logo size={size} />
+      <span className="font-display text-[21px] font-medium tracking-[-0.03em]" style={{ fontFamily: "var(--font-display)" }}>
+        vera
+      </span>
+    </span>
   );
 }

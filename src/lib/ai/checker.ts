@@ -4,7 +4,7 @@ import { sectionLabel } from "@/lib/sections";
 import type { Flag, Sentence, SourcePayload } from "@/lib/draft";
 import { askJson, isPractice, WRITING_MODEL } from "./client";
 
-const SYSTEM = `You are the evidence checker inside CaseProof, a tool that helps UX designers write honest portfolio case studies.
+const SYSTEM = `You are the evidence checker inside Vera, a tool that helps UX designers write honest portfolio case studies.
 
 You get case study sentences, each with the sources it claims to be based on (interview answers and material the designer provided).
 

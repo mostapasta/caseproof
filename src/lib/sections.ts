@@ -1,4 +1,4 @@
-// The six sections every CaseProof case study follows.
+// The six sections every Vera case study follows.
 export const SECTIONS = [
   { key: "context", label: "Context" },
   { key: "problem", label: "Problem" },

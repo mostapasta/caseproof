@@ -23,6 +23,18 @@ export type Flag = {
   status: "open" | "fixed";
 };
 
+/* Visuals for one section of the finished case study */
+export type Illustration =
+  | { kind: "svg"; svg: string; ai: boolean; brief?: string } // drawn by AI, or generated artwork
+  | { kind: "image"; dataUrl: string; name: string }; // the designer's own illustration
+
+export type Visual = {
+  headline?: string; // a short insight headline from the section's own words
+  steps?: { title: string; text: string }[]; // the process, step by step (designer's own steps only)
+  illustration?: Illustration | null;
+  images?: string[]; // screenshots shown in this section; leave out for automatic
+};
+
 export type Draft = {
   projectId: string;
   sections: Record<string, Sentence[]>;
@@ -33,6 +45,8 @@ export type Draft = {
   theme?: string; // the look chosen on the export screen
   layout?: "editorial" | "minimal"; // the case study layout
   cover?: string; // material id of the cover image, "none" for no cover, empty for automatic
+  visuals?: Record<string, Visual>; // per section; "gallery" holds the gallery's own choice
+  hiddenImages?: string[]; // screenshots the designer took out of the case study
   createdAt: number;
   updatedAt: number;
 };

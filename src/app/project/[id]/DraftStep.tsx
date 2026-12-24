@@ -1,5 +1,6 @@
 "use client";
 
+import Title from "@/components/Title";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "@/components/ui";
 import { addAnswer, getDraft, listAnswers, listMaterials, saveAnswer, saveDraft } from "@/lib/db";
@@ -151,7 +152,7 @@ export default function DraftStep({
         <div className="mt-10 card p-8">
           <p className="text-lg font-medium">Writing your draft…</p>
           <p className="mt-2 text-base leading-relaxed text-muted">
-            CaseProof is turning your answers into six sections, then checking every sentence
+            Vera is turning your answers into six sections, then checking every sentence
             against your material. This takes about a minute.
           </p>
           <div className="mt-6 space-y-3" aria-hidden>
@@ -374,7 +375,7 @@ export default function DraftStep({
                 ? "Every sentence is backed by your answers or material."
                 : `${openFlags.length} ${openFlags.length === 1 ? "thing" : "things"} your sources don’t back up yet`}
             </p>
-            {fixedCount > 0 && <p className="mt-2 text-sm font-medium">✓ {fixedCount} fixed</p>}
+            {fixedCount > 0 && <p className="mt-2 text-sm font-medium text-moss">✓ {fixedCount} fixed</p>}
             {openFlags.length > 0 && (
               <ul className="mt-5 space-y-3">
                 {openFlags.map((f) => (
@@ -418,8 +419,8 @@ export default function DraftStep({
 function Heading() {
   return (
     <div className="max-w-2xl">
-      <h1 className="text-3xl font-semibold tracking-tight">Review your draft</h1>
-      <p className="mt-2 text-base leading-relaxed text-muted">
+      <Title quiet="every claim, with its source">Review your draft</Title>
+      <p className="mt-4 text-base leading-relaxed text-muted">
         Every sentence shows where it comes from. Yellow marks what your material doesn’t back up yet.
       </p>
     </div>

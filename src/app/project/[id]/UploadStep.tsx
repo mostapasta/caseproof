@@ -1,5 +1,6 @@
 "use client";
 
+import Title from "@/components/Title";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { btnGhost, btnPrimary, btnSecondary, focusRing } from "@/components/ui";
 import { addMaterial, deleteMaterial, listMaterials, updateMaterial } from "@/lib/db";
@@ -86,8 +87,8 @@ export default function UploadStep({
 
   return (
     <section>
-      <h1 className="text-3xl font-semibold tracking-tight">Add your project material</h1>
-      <p className="mt-2 max-w-2xl text-base leading-relaxed text-muted">
+      <Title quiet="the proof behind your story">Add your material</Title>
+      <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted">
         Everything you add becomes evidence the case study can point to. Add a short
         caption so the AI knows what each item shows.
       </p>
