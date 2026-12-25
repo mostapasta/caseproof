@@ -279,9 +279,31 @@ function Found({
         </button>
       </div>
 
-      <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      {/* At a glance: each count jumps to its part */}
+      <nav aria-label="At a glance" className="mt-8 flex flex-wrap gap-2">
+        {[
+          { n: analysis.items.length, label: analysis.items.length === 1 ? "item read" : "items read", to: "f-read" },
+          { n: allFacts.length, label: "facts", to: "f-facts" },
+          { n: analysis.metrics.length, label: analysis.metrics.length === 1 ? "number" : "numbers", to: "f-numbers" },
+          { n: analysis.issues.length, label: "worth fixing", to: "f-fix", warn: true },
+          { n: analysis.gaps.length, label: "missing", to: "f-missing", warn: true },
+        ]
+          .filter((x) => x.n > 0)
+          .map((x) => (
+            <a
+              key={x.to}
+              href={`#${x.to}`}
+              className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[15px] transition hover:border-foreground/40 ${focusRing} ${x.warn ? "border-accent/50 bg-accent-soft" : "border-line bg-white"}`}
+            >
+              <span className="font-semibold">{x.n}</span>
+              <span className="text-muted">{x.label}</span>
+            </a>
+          ))}
+      </nav>
+
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* Main: the story material */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {(meta.length > 0 || analysis.tools.length > 0) && (
             <div className="card grid gap-5 p-6 sm:grid-cols-2">
               {meta.map(([k, v]) => (
@@ -306,12 +328,12 @@ function Found({
           )}
 
           {analysis.metrics.length > 0 && (
-            <Block title="Numbers" hint="Big numbers make a case study believable. These come straight from your work.">
+            <Block id="f-numbers" title="Numbers" hint="Big numbers make a case study believable. These come straight from your work.">
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {analysis.metrics.map((m, i) => (
                   <div key={i} className="rounded-2xl bg-surface p-4">
                     <p className="display text-[32px] leading-none">{m.value}</p>
-                    <p className="mt-2 line-clamp-3 text-sm leading-snug text-muted">{m.label}</p>
+                    <p className="mt-2 line-clamp-3 text-sm leading-snug text-muted">{tidy(m.label)}</p>
                     <Sources sources={m.sources} byAlias={byAlias} />
                   </div>
                 ))}
@@ -367,25 +389,29 @@ function Found({
           )}
 
           {groups.length > 0 ? (
-            <Block title="Facts, by part of the story" hint="Every line shows where Vera found it. Hover a source to see the item.">
-              <div className="space-y-7">
+            <Block id="f-facts" title="Facts, by part of the story" hint="Open a part to see every line and where Vera found it.">
+              <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
                 {groups.map((g) => (
-                  <div key={g.topic}>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                      {g.topic === "metric" ? "Numbers" : topicLabel(g.topic)}
-                      <span className="ml-1.5 font-normal normal-case tracking-normal text-quiet">· {g.facts.length}</span>
-                    </p>
-                    <ul className="mt-2.5 space-y-2.5">
+                  <details key={g.topic} className="group">
+                    <summary className={`flex cursor-pointer list-none items-center gap-4 px-4 py-3.5 transition hover:bg-surface [&::-webkit-details-marker]:hidden ${focusRing}`}>
+                      <span className="shrink-0 text-[15px] font-semibold sm:w-40">{g.topic === "metric" ? "Numbers" : topicLabel(g.topic)}</span>
+                      <span className="hidden min-w-0 flex-1 truncate text-sm text-muted group-open:invisible sm:block">{tidy(g.facts[0].text)}</span>
+                      <span className="ml-auto shrink-0 rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium sm:ml-0">{g.facts.length}</span>
+                      <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted transition group-open:rotate-180">
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
+                    </summary>
+                    <ul className="space-y-2.5 px-4 pb-4 pt-1">
                       {g.facts.map((f) => (
                         <li key={f.id} className="flex gap-3 text-[15px] leading-relaxed">
                           <span aria-hidden className="mt-[11px] h-1 w-1 shrink-0 rounded-full bg-quiet" />
                           <span className="min-w-0">
-                            {f.text} <Sources sources={f.sources} byAlias={byAlias} inline />
+                            {tidy(f.text)} <Sources sources={f.sources} byAlias={byAlias} inline />
                           </span>
                         </li>
                       ))}
                     </ul>
-                  </div>
+                  </details>
                 ))}
               </div>
             </Block>
@@ -402,7 +428,7 @@ function Found({
         {/* Side: what needs attention, and what was read */}
         <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
           {analysis.issues.length > 0 && (
-            <div className="card p-5">
+            <div id="f-fix" className="card scroll-mt-24 p-5">
               <p className="flex items-center gap-2 text-[15px] font-semibold">
                 <span className="rounded-full bg-accent px-2 py-0.5 text-[11px]">{analysis.issues.length}</span> Worth fixing
               </p>
@@ -421,7 +447,7 @@ function Found({
           )}
 
           {analysis.gaps.length > 0 && (
-            <div className="card p-5">
+            <div id="f-missing" className="card scroll-mt-24 p-5">
               <p className="text-[15px] font-semibold">Still missing</p>
               <p className="mt-0.5 text-sm text-muted">Vera will ask you about these, right on the page.</p>
               <ul className="mt-4 space-y-3">
@@ -436,7 +462,7 @@ function Found({
             </div>
           )}
 
-          <div className="card p-5">
+          <div id="f-read" className="card scroll-mt-24 p-5">
             <p className="text-[15px] font-semibold">What Vera read</p>
             <ul className="mt-3 space-y-3">
               {analysis.items.map((it) => {
@@ -461,11 +487,18 @@ function Found({
         </aside>
       </div>
 
-      <div className="mt-12 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-8">
-        <button type="button" className={btnPrimary} onClick={onContinue}>
-          <span aria-hidden>✦</span> Write my case study
-        </button>
-        <p className="text-sm text-muted">Vera builds the story and the page from these findings only.</p>
+      {/* The next step stays in reach */}
+      <div className="sticky bottom-4 z-20 mt-10">
+        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-3xl border border-line bg-white/95 p-3 pl-5 shadow-lift backdrop-blur sm:rounded-full sm:py-2 sm:pl-6 sm:pr-2">
+          <p className="text-sm text-muted">
+            {analysis.gaps.length > 0
+              ? `Vera writes from these findings only, and asks you about the ${analysis.gaps.length} missing ${analysis.gaps.length === 1 ? "part" : "parts"} on the page.`
+              : "Vera writes the story and designs the page from these findings only."}
+          </p>
+          <button type="button" className={btnPrimary} onClick={onContinue}>
+            <span aria-hidden>✦</span> Write my case study
+          </button>
+        </div>
       </div>
     </section>
   );
@@ -473,9 +506,9 @@ function Found({
 
 const ISSUE: Record<string, string> = { conflict: "Doesn’t match", typo: "Typo", duplicate: "Repeated", unclear: "Unclear" };
 
-function Block({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+function Block({ id, title, hint, children }: { id?: string; title: string; hint: string; children: React.ReactNode }) {
   return (
-    <div className="card p-6">
+    <div id={id} className="card scroll-mt-24 p-6">
       <h2 className="text-lg font-semibold">{title}</h2>
       {hint && <p className="mt-0.5 text-sm text-muted">{hint}</p>}
       <div className="mt-5">{children}</div>
@@ -522,6 +555,10 @@ function Sources({ sources, byAlias, inline }: { sources: Source[]; byAlias: Map
 }
 
 /* ---------- Helpers ---------- */
+
+/** Stray bullets from PDFs ("• 31 of 42…") read better without them */
+const tidy = (t: string) => t.replace(/^\s*[•·▪◦-]\s+/, "").replace(/\s+[•▪◦]\s+/g, " · ");
+
 async function post(url: string, body: unknown) {
   const res = await fetch(url, {
     method: "POST",

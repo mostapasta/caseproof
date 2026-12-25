@@ -46,13 +46,15 @@ export default function ProjectView() {
     window.scrollTo({ top: 0 });
   };
   const onPage = project.step !== "upload";
+  // The case study page has its own top bar (logo, tools, share), so it skips the usual header
+  if (onPage) return <StoryStep project={project} onBack={() => move("upload")} />;
   return (
     <>
       <AppHeader wide>
         <p className="truncate text-sm text-muted">{project.name}</p>
       </AppHeader>
-      <main className={`mx-auto w-full flex-1 px-6 ${onPage ? "max-w-[1400px] py-8" : "max-w-[1200px] py-14"}`}>
-        {onPage ? <StoryStep project={project} onBack={() => move("upload")} /> : <ReadStep project={project} onContinue={() => move("draft")} />}
+      <main className="mx-auto w-full max-w-[1200px] flex-1 px-6 py-14">
+        <ReadStep project={project} onContinue={() => move("draft")} />
       </main>
     </>
   );

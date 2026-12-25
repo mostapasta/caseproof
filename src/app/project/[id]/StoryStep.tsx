@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import Logo from "@/components/Logo";
 import { flushSync } from "react-dom";
 import Title from "@/components/Title";
 import StoryPage, { type Picture, type StoryEditor } from "@/components/story/StoryPage";
@@ -403,7 +405,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
   const gaps = story.sections.filter((s) => s.kind === "gap").length;
 
   return (
-    <section className={askOpen ? "xl:pr-[420px]" : ""}>
+    <section>
       {askOpen && (
         <AskPanel
           chat={chat}
@@ -415,44 +417,23 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           practice={Boolean(story.practice)}
         />
       )}
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className={btnGhost} onClick={onBack}>
-            ← What Vera found
-          </button>
-          <RecruiterButton story={story} onClick={() => setCheckOpen(true)} />
-          {gaps > 0 && mode === "edit" && (
-            <button
-              type="button"
-              onClick={() => {
-                const next = story.sections.find((x) => x.kind === "gap");
-                document.getElementById(`s-${next?.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-              }}
-              className={`inline-flex h-9 items-center gap-2 rounded-full bg-accent-soft px-4 text-sm transition hover:bg-accent/40 ${focusRing}`}
-            >
-              <span className="h-2 w-2 rounded-full bg-accent" aria-hidden /> {gaps} {gaps === 1 ? "part" : "parts"} missing · fill in
-            </button>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center rounded-full border border-line bg-white p-1" role="radiogroup" aria-label="Mode">
-            {(["edit", "preview"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                onClick={() => setMode(m)}
-                className={`h-7 rounded-full px-3.5 text-sm font-medium transition ${focusRing} ${mode === m ? "bg-foreground text-white" : "text-muted hover:text-foreground"}`}
-              >
-                {m === "edit" ? "Edit" : "Preview"}
-              </button>
-            ))}
-          </div>
-          <button type="button" className={btnGhost} onClick={stepBack} disabled={!undo.length} title="Undo (⌘Z)">
-            ↶ Undo
-          </button>
+      {/* The editor bar: always at the top. Left: where you are. Middle: Edit / Preview. Right: what you do. */}
+      <EditorBar
+        name={project.name}
+        mode={mode}
+        onMode={setMode}
+        onBack={onBack}
+        story={story}
+        gaps={gaps}
+        onCheck={() => setCheckOpen(true)}
+        onGaps={() => {
+          const next = story.sections.find((x) => x.kind === "gap");
+          if (mode !== "edit") setMode("edit");
+          window.setTimeout(() => document.getElementById(`s-${next?.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+        }}
+        canUndo={undo.length > 0}
+        onUndo={stepBack}
+        design={
           <DesignMenu
             current={design}
             onPick={(style, label) => change((st) => ({ ...st, style }), `Design: ${label}`)}
@@ -461,23 +442,10 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
               window.setTimeout(() => window.dispatchEvent(new CustomEvent("vera:ask-draft", { detail: "Design a new style for my case study: " })), 50);
             }}
           />
-          {mode === "edit" && (
-            <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-line bg-white px-3.5 text-sm">
-              <input type="checkbox" checked={sources} onChange={(e) => setSources(e.target.checked)} className="accent-foreground" />
-              Sources
-            </label>
-          )}
-          <button type="button" className={btnGhost} onClick={() => analysis && write(analysis, story)} disabled={!analysis}>
-            Rewrite
-          </button>
-          <button
-            type="button"
-            onClick={() => setAskOpen((o) => !o)}
-            aria-pressed={askOpen}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition ${focusRing} ${askOpen ? "border-brand bg-brand-soft text-foreground" : "border-line bg-white hover:border-foreground/40"}`}
-          >
-            <span aria-hidden className="text-brand">✦</span> Ask Vera
-          </button>
+        }
+        askOpen={askOpen}
+        onAsk={() => setAskOpen((o) => !o)}
+        share={
           <ShareMenu
             gaps={gaps}
             onPick={async (kind) => {
@@ -492,14 +460,14 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
               }
             }}
           />
-        </div>
-      </div>
+        }
+        sources={sources}
+        onSources={setSources}
+        onRewrite={analysis ? () => write(analysis, story) : undefined}
+      />
 
-      {mode === "edit" && (
-        <p className="mt-4 text-sm text-muted">
-          Click any text to change it, click a screen to swap it, and hover a section to move, hide or delete it.
-        </p>
-      )}
+      <div className={`mx-auto w-full max-w-[1400px] px-3 pb-16 pt-6 sm:px-6 ${askOpen ? "xl:pr-[436px]" : ""}`}>
+      {mode === "edit" && <EditTip />}
 
       {/* Vera read the work again after this was written: offer to rewrite with the new findings */}
       {analysis && analysis.updatedAt > (story.basedOn ?? story.createdAt) && (
@@ -528,6 +496,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           inApp={mode === "edit"}
           editor={mode === "edit" ? editor : undefined}
         />
+      </div>
       </div>
 
       {picking && (
@@ -804,7 +773,7 @@ function ShareMenu({ gaps, onPick }: { gaps: number; onPick: (kind: "html" | "pd
   ];
   return (
     <div ref={box} className="relative">
-      <button type="button" className={`${btnSmallDark} gap-1.5`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={`${btnSmallDark} shrink-0 gap-1.5 whitespace-nowrap`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         Share <span aria-hidden className="text-xs">▾</span>
       </button>
       {open && (
@@ -864,16 +833,6 @@ function Ring({ score, size = 28, stroke = 3 }: { score: number; size?: number; 
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#e8e4dc" strokeWidth={stroke} />
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={scoreColor(score)} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - score / 100)} />
     </svg>
-  );
-}
-
-function RecruiterButton({ story, onClick }: { story: Story; onClick: () => void }) {
-  const { score } = recruiterCheck(story);
-  return (
-    <button type="button" onClick={onClick} className={`inline-flex h-9 items-center gap-2 rounded-full border border-line bg-white pl-1.5 pr-4 text-sm transition hover:border-foreground/40 ${focusRing}`}>
-      <Ring score={score} />
-      Recruiter check <span className="font-semibold">{score}</span>
-    </button>
   );
 }
 
@@ -1034,7 +993,7 @@ function AskPanel({
   const lastVera = [...chat].reverse().find((m) => m.role === "vera");
 
   return (
-    <aside aria-label="Ask Vera" className="fixed bottom-4 right-4 top-[88px] z-40 flex w-[calc(100%-2rem)] max-w-[400px] flex-col overflow-hidden rounded-[28px] border border-line bg-white shadow-lift">
+    <aside aria-label="Ask Vera" className="fixed bottom-4 right-4 top-[76px] z-40 flex w-[calc(100%-2rem)] max-w-[400px] flex-col overflow-hidden rounded-[28px] border border-line bg-white shadow-lift">
       <div className="flex items-center justify-between border-b border-line px-5 py-4">
         <div>
           <p className="flex items-center gap-2 text-[15px] font-semibold">
@@ -1173,9 +1132,9 @@ function DesignMenu({ current, onPick, onAsk }: { current: Style; onPick: (s: St
   }, [open]);
   return (
     <div className="relative" ref={box}>
-      <button ref={button} type="button" className={`${btnGhost} gap-2`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={button} type="button" className={`${btnGhost} shrink-0 gap-2 whitespace-nowrap px-3 md:px-4`} aria-label="Design" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="h-4 w-4 rounded-full border border-black/10" style={{ background: `linear-gradient(135deg, ${current.colors.bg} 50%, ${current.colors.accent} 50%)` }} />
-        Design
+        <span className="hidden md:inline">Design</span>
       </button>
       {open && place && (
         <div
@@ -1275,6 +1234,303 @@ function TemplatePreview({ style }: { style: Style }) {
       </div>
       <div className="mt-3 flex gap-1.5">{[0, 1, 2].map(card)}</div>
       <span className="mt-2 block h-1 w-6 rounded-full" style={{ background: c.accent }} />
+    </div>
+  );
+}
+
+/* ---------- The editor bar ---------- */
+
+function EditorBar({
+  name,
+  mode,
+  onMode,
+  onBack,
+  story,
+  gaps,
+  onCheck,
+  onGaps,
+  canUndo,
+  onUndo,
+  design,
+  askOpen,
+  onAsk,
+  share,
+  sources,
+  onSources,
+  onRewrite,
+}: {
+  name: string;
+  mode: "edit" | "preview";
+  onMode: (m: "edit" | "preview") => void;
+  onBack: () => void;
+  story: Story;
+  gaps: number;
+  onCheck: () => void;
+  onGaps: () => void;
+  canUndo: boolean;
+  onUndo: () => void;
+  design: React.ReactNode;
+  askOpen: boolean;
+  onAsk: () => void;
+  share: React.ReactNode;
+  sources: boolean;
+  onSources: (on: boolean) => void;
+  onRewrite?: () => void;
+}) {
+  const { score } = recruiterCheck(story);
+  return (
+    <header className="sticky top-0 z-30 border-b border-line/70 bg-canvas/90 backdrop-blur-md">
+      <div className="mx-auto grid h-16 max-w-[1400px] grid-cols-[1fr_auto] items-center gap-2 px-3 sm:grid-cols-[1fr_auto_1fr] sm:gap-4 sm:px-6">
+        {/* Where you are */}
+        <div className="flex min-w-0 items-center gap-3">
+          <Link href="/" aria-label="Vera, your stories" className={`hidden shrink-0 rounded-lg sm:block ${focusRing}`}>
+            <Logo size={28} />
+          </Link>
+          <span aria-hidden className="hidden h-5 w-px bg-line sm:block" />
+          <button type="button" onClick={onBack} title="What Vera found" aria-label="Back to what Vera found" className={iconBtn}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <p className="min-w-0 truncate text-[15px] font-semibold">{name}</p>
+          {/* Status: the recruiter score, and what's still missing */}
+          <div className="ml-1 hidden shrink-0 items-center rounded-full border border-line bg-white text-[13px] lg:flex">
+            <button type="button" onClick={onCheck} title="Recruiter check" className={`inline-flex h-8 items-center gap-1.5 rounded-full pl-1 pr-3 hover:bg-surface ${focusRing}`}>
+              <Ring score={score} size={24} />
+              <span className="font-semibold">{score}</span>
+            </button>
+            {gaps > 0 && (
+              <button type="button" onClick={onGaps} className={`inline-flex h-8 items-center gap-1.5 rounded-full border-l border-line px-3 hover:bg-surface ${focusRing}`}>
+                <span aria-hidden className="h-2 w-2 rounded-full bg-accent" />
+                {gaps} missing
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Edit or look at it */}
+        <div className="hidden items-center rounded-full border border-line bg-white p-1 sm:flex" role="radiogroup" aria-label="Mode">
+          {(["edit", "preview"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={mode === m}
+              onClick={() => onMode(m)}
+              className={`h-7 rounded-full px-4 text-sm font-medium transition ${focusRing} ${mode === m ? "bg-foreground text-white" : "text-muted hover:text-foreground"}`}
+            >
+              {m === "edit" ? "Edit" : "Preview"}
+            </button>
+          ))}
+        </div>
+
+        {/* What you do */}
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+          <button type="button" className={`${iconBtn} max-sm:hidden`} onClick={onUndo} disabled={!canUndo} title="Undo (⌘Z)" aria-label="Undo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M9 14L4 9l5-5" />
+              <path d="M4 9h10.5a5.5 5.5 0 010 11H11" />
+            </svg>
+          </button>
+          {design}
+          <button
+            type="button"
+            onClick={onAsk}
+            aria-pressed={askOpen}
+            aria-label="Ask Vera"
+            className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-medium transition md:px-4 ${focusRing} ${askOpen ? "border-brand bg-brand-soft text-foreground" : "border-line bg-white hover:border-foreground/40"}`}
+          >
+            <span aria-hidden className="text-brand">✦</span>
+            <span className="hidden md:inline">Ask Vera</span>
+          </button>
+          {share}
+          <MoreMenu
+            mode={mode}
+            onMode={onMode}
+            canUndo={canUndo}
+            onUndo={onUndo}
+            sources={sources}
+            onSources={onSources}
+            onRewrite={onRewrite}
+            onBack={onBack}
+            score={score}
+            onCheck={onCheck}
+          />
+        </div>
+      </div>
+    </header>
+  );
+}
+
+const iconBtn = `inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-white text-foreground transition hover:border-foreground/40 disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`;
+
+/** The less-used tools, tucked away */
+function MoreMenu({
+  mode,
+  sources,
+  onSources,
+  onRewrite,
+  onBack,
+  score,
+  onCheck,
+  onMode,
+  canUndo,
+  onUndo,
+}: {
+  mode: "edit" | "preview";
+  onMode: (m: "edit" | "preview") => void;
+  canUndo: boolean;
+  onUndo: () => void;
+  score: number;
+  onCheck: () => void;
+  sources: boolean;
+  onSources: (on: boolean) => void;
+  onRewrite?: () => void;
+  onBack: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  const item = `flex w-full items-start gap-3 rounded-2xl px-3.5 py-2.5 text-left transition hover:bg-surface disabled:opacity-40 ${focusRing}`;
+  return (
+    <div className="relative" ref={box}>
+      <button type="button" className={iconBtn} aria-label="More" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <circle cx="5" cy="12" r="1.8" />
+          <circle cx="12" cy="12" r="1.8" />
+          <circle cx="19" cy="12" r="1.8" />
+        </svg>
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-11 z-40 w-72 max-w-[calc(100vw-24px)] rounded-3xl border border-line bg-white p-2 shadow-lift">
+          {/* On a phone, the switch and Undo live here */}
+          <button
+            type="button"
+            role="menuitem"
+            className={`${item} sm:hidden`}
+            onClick={() => {
+              setOpen(false);
+              onMode(mode === "edit" ? "preview" : "edit");
+            }}
+          >
+            <span aria-hidden className="mt-0.5 w-4 text-center">{mode === "edit" ? "◉" : "✎"}</span>
+            <span className="block text-[15px] font-medium">{mode === "edit" ? "Preview" : "Edit"}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!canUndo}
+            className={`${item} sm:hidden`}
+            onClick={() => {
+              setOpen(false);
+              onUndo();
+            }}
+          >
+            <span aria-hidden className="mt-0.5 w-4 text-center">↶</span>
+            <span className="block text-[15px] font-medium">Undo</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={`${item} lg:hidden`}
+            onClick={() => {
+              setOpen(false);
+              onCheck();
+            }}
+          >
+            <span aria-hidden className="mt-0.5 w-4 text-center">◔</span>
+            <span>
+              <span className="block text-[15px] font-medium">Recruiter check · {score}</span>
+              <span className="block text-xs text-muted">How ready it is to send, and what to fix.</span>
+            </span>
+          </button>
+          <button type="button" role="menuitemcheckbox" aria-checked={sources} disabled={mode !== "edit"} className={item} onClick={() => onSources(!sources)}>
+            <span aria-hidden className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${sources ? "border-foreground bg-foreground text-white" : "border-line"}`}>
+              {sources && "✓"}
+            </span>
+            <span>
+              <span className="block text-[15px] font-medium">Show sources</span>
+              <span className="block text-xs text-muted">Where each line came from. Only you see them.</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!onRewrite}
+            className={item}
+            onClick={() => {
+              setOpen(false);
+              onRewrite?.();
+            }}
+          >
+            <span aria-hidden className="mt-0.5 w-4 text-center text-brand">✦</span>
+            <span>
+              <span className="block text-[15px] font-medium">Rewrite</span>
+              <span className="block text-xs text-muted">Vera writes it again. Your design and your own words stay.</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={item}
+            onClick={() => {
+              setOpen(false);
+              onBack();
+            }}
+          >
+            <span aria-hidden className="mt-0.5 w-4 text-center">←</span>
+            <span>
+              <span className="block text-[15px] font-medium">What Vera found</span>
+              <span className="block text-xs text-muted">The facts, numbers and sources from your work.</span>
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A small tip for editing, shown until it's dismissed */
+function EditTip() {
+  // Only shown in the browser, after the story loads, so reading the saved choice here is safe
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return typeof window === "undefined" || localStorage.getItem("vera:tip-edit") === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (hidden) return null;
+  return (
+    <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-line bg-white px-4 py-2.5 text-sm text-muted">
+      <p>
+        <span className="font-semibold text-foreground">Tip:</span> click any text to change it, click a screen to swap it, and hover a section to move, hide or
+        delete it.
+      </p>
+      <button
+        type="button"
+        className={`shrink-0 rounded-full px-2 text-lg leading-none text-muted hover:text-foreground ${focusRing}`}
+        aria-label="Hide tip"
+        onClick={() => {
+          setHidden(true);
+          try {
+            localStorage.setItem("vera:tip-edit", "1");
+          } catch {}
+        }}
+      >
+        ×
+      </button>
     </div>
   );
 }
