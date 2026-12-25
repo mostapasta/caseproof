@@ -50,3 +50,17 @@ export const GAP_OPTIONS: Record<TopicKey, string[]> = {
   outcome: ["Presented it to stakeholders", "It was launched", "Positive feedback from users", "We didn't measure it"],
   reflection: ["I'd test earlier", "I'd involve users sooner", "I learned to simplify", "I'd plan the scope better"],
 };
+
+/** Vera's question for a part of the story that's missing (used when the designer adds a part back). */
+export const GAP_QUESTIONS: Record<TopicKey, { question: string; why: string }> = {
+  overview: { question: "In one or two sentences, what is the project and who is it for?", why: "Recruiters decide in seconds whether to keep reading." },
+  problem: { question: "What problem were people having before your design?", why: "A clear problem makes every decision after it make sense." },
+  users: { question: "Who did you design for, and what did they need?", why: "It shows you design for real people, not for yourself." },
+  research: { question: "How did you learn about the people you designed for?", why: "Research shows your decisions are grounded." },
+  competitors: { question: "Which products did you compare, and what did you learn from them?", why: "It shows you know the landscape." },
+  process: { question: "Walk me through how you got from the first idea to the final design.", why: "Recruiters hire your process, not just your screens." },
+  decisions: { question: "What was one important decision you made, and why?", why: "Decisions show how you think." },
+  testing: { question: "Did you test your design with anyone? What happened?", why: "Testing shows you check your work with real people." },
+  outcome: { question: "What happened in the end: results, feedback, or what shipped?", why: "The ending is what recruiters remember." },
+  reflection: { question: "What would you do differently next time?", why: "Reflection shows you grow from your work." },
+};

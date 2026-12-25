@@ -8,6 +8,8 @@ import { btnGhost, btnPrimary, btnSmallDark, focusRing } from "@/components/ui";
 import { addAnswer, addMaterial, getAnalysis, getStory, listMaterials, saveAnswer, saveStory } from "@/lib/db";
 import * as edits from "@/lib/storyEdits";
 import { downloadHtml, downloadMarkdown, printPdf } from "@/lib/share";
+import { recruiterCheck } from "@/lib/recruiter";
+import { GAP_QUESTIONS, TOPIC_KEYS, type TopicKey } from "@/lib/topics";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/lib/types";
 import { completeFacts, type Analysis } from "@/lib/analysis";
 import { buildStory, type Story } from "@/lib/story";
@@ -26,6 +28,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
   const [picking, setPicking] = useState<{ target: { section: string; alias: string | null }; at: DOMRect } | null>(null);
   const [undo, setUndo] = useState<Story[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [checkOpen, setCheckOpen] = useState(false);
   const running = useRef(false);
   const current = useRef<Story | null>(null);
   useEffect(() => {
@@ -197,6 +200,46 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // From the Recruiter check: go to the missing part and open Vera's question (adding the part back if it was deleted)
+  function fillIn(topic: TopicKey) {
+    let gap = current.current?.sections.find((x) => x.topic === topic && x.kind === "gap");
+    if (!gap) {
+      const id = Math.random().toString(36).slice(2, 10);
+      const q = GAP_QUESTIONS[topic];
+      flushSync(() =>
+        change((s) => {
+          const list = [...s.sections];
+          const order = TOPIC_KEYS as string[];
+          let at = list.findIndex((x) => order.indexOf(x.topic) > order.indexOf(topic) && !x.custom);
+          if (at < 0) at = list.length;
+          list.splice(at, 0, {
+            id,
+            topic,
+            label: TOPIC_LABEL[topic] ?? topic,
+            headline: "",
+            kind: "gap",
+            lines: [],
+            metrics: [],
+            personas: [],
+            competitors: [],
+            stages: [],
+            screens: [],
+            gap: { why: q.why, question: q.question },
+          });
+          return { ...s, sections: list };
+        }),
+      );
+      gap = current.current?.sections.find((x) => x.id === id);
+    }
+    if (!gap) return;
+    setMode("edit");
+    const target = gap.id;
+    requestAnimationFrame(() => {
+      document.getElementById(`s-${target}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      window.dispatchEvent(new CustomEvent("vera:open-gap", { detail: target }));
+    });
+  }
+
   async function upload(file: File) {
     if (!IMAGE_TYPES.includes(file.type) || file.size > MAX_IMAGE_BYTES) {
       setToast("Use a PNG or JPG up to 5 MB.");
@@ -265,6 +308,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           <button type="button" className={btnGhost} onClick={onBack}>
             ← What Vera found
           </button>
+          <RecruiterButton story={story} onClick={() => setCheckOpen(true)} />
           {gaps > 0 && mode === "edit" && (
             <button
               type="button"
@@ -384,6 +428,26 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           }
           onUpload={upload}
           onClose={() => setPicking(null)}
+        />
+      )}
+
+      {checkOpen && (
+        <RecruiterPanel
+          story={story}
+          onClose={() => setCheckOpen(false)}
+          onFix={(topic) => {
+            setCheckOpen(false);
+            fillIn(topic);
+          }}
+          onRole={() => {
+            setCheckOpen(false);
+            setMode("edit");
+            requestAnimationFrame(() => {
+              const dd = document.querySelector<HTMLElement>(".vs-meta dd");
+              dd?.scrollIntoView({ behavior: "smooth", block: "center" });
+              dd?.focus();
+            });
+          }}
         />
       )}
 
@@ -570,6 +634,145 @@ function ShareMenu({ gaps, onPick }: { gaps: number; onPick: (kind: "html" | "pd
           </p>
         </div>
       )}
+    </div>
+  );
+}
+
+const TOPIC_LABEL: Record<string, string> = {
+  overview: "Overview",
+  problem: "Problem",
+  users: "Users & personas",
+  research: "Research",
+  competitors: "Competitive analysis",
+  process: "Design process",
+  decisions: "Key decisions",
+  testing: "Testing",
+  outcome: "Outcome",
+  reflection: "Reflection",
+};
+
+/* ---------- Recruiter check ---------- */
+function scoreColor(score: number) {
+  return score >= 85 ? "#3e7a57" : score >= 65 ? "#e0a100" : "#e5603b";
+}
+
+function Ring({ score, size = 28, stroke = 3 }: { score: number; size?: number; stroke?: number }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="-rotate-90">
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#e8e4dc" strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={scoreColor(score)} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - score / 100)} />
+    </svg>
+  );
+}
+
+function RecruiterButton({ story, onClick }: { story: Story; onClick: () => void }) {
+  const { score } = recruiterCheck(story);
+  return (
+    <button type="button" onClick={onClick} className={`inline-flex h-9 items-center gap-2 rounded-full border border-line bg-white pl-1.5 pr-4 text-sm transition hover:border-foreground/40 ${focusRing}`}>
+      <Ring score={score} />
+      Recruiter check <span className="font-semibold">{score}</span>
+    </button>
+  );
+}
+
+function RecruiterPanel({
+  story,
+  onClose,
+  onFix,
+  onRole,
+}: {
+  story: Story;
+  onClose: () => void;
+  onFix: (topic: TopicKey) => void;
+  onRole: () => void;
+}) {
+  const { checks, score, verdict } = recruiterCheck(story);
+  const todo = checks.filter((c) => !c.ok);
+  const done = checks.filter((c) => c.ok);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-foreground/10" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside role="dialog" aria-label="Recruiter check" className="flex h-full w-full max-w-[420px] flex-col overflow-y-auto border-l border-line bg-white shadow-lift">
+        <div className="flex items-start justify-between gap-4 border-b border-line p-6">
+          <div className="flex items-center gap-4">
+            <div className="relative">
+              <Ring score={score} size={64} stroke={5} />
+              <span className="absolute inset-0 flex items-center justify-center text-lg font-semibold">{score}</span>
+            </div>
+            <div>
+              <p className="text-lg font-semibold">{verdict}</p>
+              <p className="text-sm text-muted">What recruiters look for in a UX case study</p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className={`flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground ${focusRing}`}>
+            ×
+          </button>
+        </div>
+
+        <div className="p-6">
+          {todo.length > 0 && (
+            <>
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted">To improve · {todo.length}</p>
+              <ul className="mt-3 space-y-2.5">
+                {todo.map((c) => (
+                  <li key={c.id} className="rounded-2xl border border-line p-4">
+                    <div className="flex items-start gap-3">
+                      <span aria-hidden className="mt-0.5 h-5 w-5 shrink-0 rounded-full border-2 border-dashed" style={{ borderColor: scoreColor(40) }} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[15px] font-medium">{c.label}</p>
+                        <p className="mt-0.5 text-sm leading-relaxed text-muted">{c.why}</p>
+                        {c.note && <p className="mt-1 text-xs text-quiet">Now: {c.note}</p>}
+                        {c.topic && (
+                          <button type="button" className={`${btnSmallDark} mt-3`} onClick={() => onFix(c.topic!)}>
+                            ✦ Fill in with Vera
+                          </button>
+                        )}
+                        {c.id === "role" && (
+                          <button type="button" className={`${btnSmallDark} mt-3`} onClick={onRole}>
+                            Add your role
+                          </button>
+                        )}
+                        {(c.id === "you" || c.id === "numbers" || c.id === "screens" || c.id === "length") && (
+                          <p className="mt-2 text-xs leading-relaxed text-muted">
+                            {c.id === "you"
+                              ? "Tip: click a sentence and say what you did yourself."
+                              : c.id === "numbers"
+                                ? "Tip: add numbers from your research or testing, like participants or a SUS score, to your files or answers."
+                                : c.id === "screens"
+                                  ? "Tip: click “+ Screen” on a section to add your screens."
+                                  : "Tip: hide or shorten sections that repeat themselves."}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p className={`text-xs font-semibold uppercase tracking-wider text-muted ${todo.length ? "mt-7" : ""}`}>Done · {done.length}</p>
+          <ul className="mt-3 space-y-1">
+            {done.map((c) => (
+              <li key={c.id} className="flex items-start gap-3 rounded-xl px-2 py-2">
+                <span aria-hidden className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-moss-soft text-[11px] text-moss">
+                  ✓
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[15px]">{c.label}</p>
+                  {c.note && <p className="text-xs text-quiet">{c.note}</p>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </aside>
     </div>
   );
 }

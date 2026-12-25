@@ -4,7 +4,7 @@ import type { Persona, Source } from "@/lib/analysis";
 import type { Section, Story } from "@/lib/story";
 import type { Theme } from "@/lib/themes";
 import { GAP_OPTIONS } from "@/lib/topics";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export type Picture = { src: string; width: number; height: number; name: string };
 
@@ -485,6 +485,14 @@ function Gap({ section, editor }: { section: Section; editor?: StoryEditor }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const options = GAP_OPTIONS[section.topic] ?? [];
+  // The Recruiter check can open this question from its panel
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === section.id) setOpen(true);
+    };
+    window.addEventListener("vera:open-gap", onOpen);
+    return () => window.removeEventListener("vera:open-gap", onOpen);
+  }, [section.id]);
   const ready = picked.length > 0 || own.trim().length > 0;
 
   async function send() {
