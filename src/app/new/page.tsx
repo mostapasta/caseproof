@@ -27,10 +27,12 @@ function tidyLink(raw: string): string | null {
 }
 const hostOf = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 
-/** Which parts the notes already cover: a heading with text under it, or the topic's own words. */
+/** Which parts the notes already cover: a heading with text under it. Notes written without any headings
+ *  are matched by each topic's own words instead (with headings, words like "students" would mislead). */
 function covered(notes: string) {
   const done = new Set<string>();
   const lines = notes.split("\n");
+  const usesHeadings = lines.some((l) => TOPICS.some((x) => l.trim().toLowerCase().startsWith(headingOf(x.label).toLowerCase())));
   for (const t of TOPICS) {
     const at = lines.findIndex((l) => l.trim().toLowerCase().startsWith(headingOf(t.label).toLowerCase()));
     if (at >= 0) {
@@ -41,7 +43,7 @@ function covered(notes: string) {
         below.push(l);
       }
       if ((after + below.join(" ")).trim().length >= 3) done.add(t.label);
-    } else if (t.words.test(notes)) done.add(t.label);
+    } else if (!usesHeadings && t.words.test(notes)) done.add(t.label);
   }
   return done;
 }
@@ -191,61 +193,20 @@ export default function Start() {
         </Link>
       </AppHeader>
 
-      <main className="mx-auto w-full max-w-2xl flex-1 px-6 pb-24 pt-14">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-6 pb-24 pt-14">
         <p className="text-sm font-medium text-muted">New case study</p>
         <Title className="mt-2" quiet="Vera tells the story.">Drop your work.</Title>
-        <p className="mt-4 max-w-lg text-base leading-relaxed text-muted">
+        <p className="mt-4 max-w-xl text-base leading-relaxed text-muted">
           Give Vera your files, links and notes. It reads everything, writes the case study, designs the page,
           and asks you only about what’s missing.
         </p>
 
-        <form onSubmit={start} className="card mt-10 p-6 sm:p-8">
-          {/* Project */}
-          <label htmlFor="name" className="block text-[15px] font-semibold">
-            Project name
-          </label>
-          <input
-            id="name"
-            autoFocus
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Booking app redesign"
-            className={`${field} mt-2.5 h-14 text-lg`}
-          />
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="role" className="block text-sm text-muted">
-                Your role <span className="text-quiet">· optional</span>
-              </label>
-              <input
-                id="role"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                placeholder="UX designer"
-                className={`${field} mt-1.5`}
-              />
-            </div>
-            <div>
-              <label htmlFor="timeframe" className="block text-sm text-muted">
-                When <span className="text-quiet">· optional</span>
-              </label>
-              <input
-                id="timeframe"
-                value={timeframe}
-                onChange={(e) => setTimeframe(e.target.value)}
-                placeholder="Oct – Dec 2026"
-                className={`${field} mt-1.5`}
-              />
-            </div>
-          </div>
-
-          {/* Screens */}
-          <p className="mt-9 text-[15px] font-semibold">Your files</p>
-          <p className="mt-1 text-sm text-muted">
-            Screens, research reports, slides as PDF. Vera reads everything, and turns your screens into mockups exactly as
-            you made them.
-          </p>
+        <form id="start" onSubmit={start} className="mt-10 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-6">
+          {/* 1. Your work */}
+          <section className="card p-6 sm:p-8" aria-labelledby="h-work">
+          <StepTitle n={1} id="h-work" title="Your work" hint="Screens, research reports, slides as PDF. Vera reads everything and turns your screens into mockups exactly as you made them." />
+          {/* Files */}
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -257,7 +218,7 @@ export default function Start() {
               setDragging(false);
               addFiles(e.dataTransfer.files);
             }}
-            className={`mt-3 rounded-2xl border-2 border-dashed transition ${
+            className={`mt-5 rounded-2xl border-2 border-dashed transition ${
               dragging ? "border-foreground bg-surface" : "border-line bg-canvas/60"
             }`}
           >
@@ -265,14 +226,14 @@ export default function Start() {
               <button
                 type="button"
                 onClick={() => fileInput.current?.click()}
-                className={`flex w-full flex-col items-center justify-center rounded-2xl px-6 py-12 text-center ${focusRing}`}
+                className={`flex w-full flex-col items-center justify-center rounded-2xl px-6 py-16 text-center ${focusRing}`}
               >
-                <span aria-hidden className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-soft">
+                <span aria-hidden className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-white text-brand shadow-soft">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M12 16V4M6 10l6-6 6 6M4 20h16" />
                   </svg>
                 </span>
-                <span className="text-base font-semibold">Drop files here, or click to choose</span>
+                <span className="text-lg font-semibold">Drop files here, or click to choose</span>
                 <span className="mt-1 text-sm text-muted">PNG or JPG up to 5 MB · PDF up to 20 MB</span>
               </button>
             ) : (
@@ -337,7 +298,7 @@ export default function Start() {
           )}
 
           {/* Links */}
-          <label htmlFor="link" className="mt-9 block text-[15px] font-semibold">
+          <label htmlFor="link" className="mt-7 block text-[15px] font-semibold">
             Links <span className="font-normal text-quiet">· optional</span>
           </label>
           <p id="link-hint" className="mt-1 text-sm text-muted">
@@ -404,21 +365,46 @@ export default function Start() {
             </ul>
           )}
 
-          {/* Notes, with the parts of a strong case study as a guide */}
-          <div className="mt-9 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <label htmlFor="notes" className="text-[15px] font-semibold">
-              What should Vera know?
+          </section>
+
+          {/* 2. The project */}
+          <section className="card p-6 sm:p-8" aria-labelledby="h-project">
+            <StepTitle n={2} id="h-project" title="The project" />
+            <label htmlFor="name" className="mt-5 block text-[15px] font-semibold">
+              Project name
             </label>
-            <p className="text-sm text-muted" aria-live="polite">
-              {done.size} of {TOPICS.length} parts covered
-            </p>
-          </div>
-          <p id="notes-hint" className="mt-1 text-sm text-muted">
-            Write it rough, in any order. Add the parts below to guide yourself. The more you cover, the fewer
-            questions Vera asks later.
+            <input
+              id="name"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Booking app redesign"
+              className={`${field} mt-2.5 h-14 text-lg`}
+            />
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="role" className="block text-sm text-muted">
+                  Your role <span className="text-quiet">· optional</span>
+                </label>
+                <input id="role" value={role} onChange={(e) => setRole(e.target.value)} placeholder="UX designer" className={`${field} mt-1.5`} />
+              </div>
+              <div>
+                <label htmlFor="timeframe" className="block text-sm text-muted">
+                  When <span className="text-quiet">· optional</span>
+                </label>
+                <input id="timeframe" value={timeframe} onChange={(e) => setTimeframe(e.target.value)} placeholder="Oct – Dec 2026" className={`${field} mt-1.5`} />
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Notes, with the parts of a strong case study as a guide */}
+          <section className="card p-6 sm:p-8" aria-labelledby="h-notes">
+          <StepTitle n={3} id="h-notes" title="What should Vera know?" hint="Write it rough, in any order. The more parts you cover, the fewer questions Vera asks later." />
+          <p className="mt-3 text-sm text-muted lg:hidden" aria-live="polite">
+            {done.size} of {TOPICS.length} parts covered
           </p>
 
-          <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Parts of a case study">
+          <div className="mt-3 flex flex-wrap gap-1.5 lg:hidden" role="group" aria-label="Parts of a case study">
             {TOPICS.map((t) => {
               const on = done.has(t.label);
               return (
@@ -444,7 +430,7 @@ export default function Start() {
           <textarea
             id="notes"
             ref={notesBox}
-            aria-describedby="notes-hint"
+            aria-labelledby="h-notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={notes.split("\n").length > 8 ? 14 : 7}
@@ -455,32 +441,108 @@ export default function Start() {
             <button
               type="button"
               onClick={useOutline}
-              className={`mt-2 rounded text-sm font-medium text-foreground underline underline-offset-4 decoration-line hover:decoration-foreground ${focusRing}`}
+              className={`mt-2 rounded text-sm lg:hidden font-medium text-foreground underline underline-offset-4 decoration-line hover:decoration-foreground ${focusRing}`}
             >
               Use the full outline
             </button>
           )}
 
-          {/* Go */}
-          <div className="mt-9 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-7">
-            <button type="submit" className={btnPrimary} disabled={!ready || saving}>
-              <span aria-hidden>✦</span> {saving ? "Starting…" : "Write my case study"}
-            </button>
-            <p className="text-sm text-muted">
-              {!name.trim()
-                ? "Give your project a name"
-                : !hasWork
-                  ? "Add a file, a link or a few lines of notes"
-                  : "A minute or two. Nothing gets invented."}
-            </p>
+          </section>
           </div>
+
+          {/* Side: the parts checklist, and the next step */}
+          <aside className="space-y-4 lg:sticky lg:top-24 lg:flex lg:max-h-[calc(100vh-13.5rem)] lg:flex-col lg:space-y-0 lg:gap-4">
+            <div className="card shrink-0 p-5">
+              <button type="submit" className={`${btnPrimary} w-full`} disabled={!ready || saving}>
+                <span aria-hidden>✦</span> {saving ? "Starting…" : "Write my case study"}
+              </button>
+              <ul className="mt-4 space-y-1.5 text-sm">
+                {[
+                  { ok: hasWork, text: "A file, a link or a few lines of notes" },
+                  { ok: Boolean(name.trim()), text: "A project name" },
+                ].map((x) => (
+                  <li key={x.text} className={`flex items-center gap-2 ${x.ok ? "text-muted" : ""}`}>
+                    <span aria-hidden className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] ${x.ok ? "bg-moss text-white" : "border border-line"}`}>
+                      {x.ok ? "✓" : ""}
+                    </span>
+                    {x.text}
+                    <span className="sr-only">{x.ok ? " (done)" : " (needed)"}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-4 flex items-start gap-2 border-t border-line pt-4 text-xs leading-relaxed text-muted">
+                <span aria-hidden className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-moss-soft text-[10px] text-moss">✓</span>
+                Vera only uses what you give it. Every line can show where it came from.
+              </p>
+            </div>
+            <div className="card hidden min-h-0 overflow-y-auto overscroll-contain p-5 lg:block">
+              <div className="flex items-baseline justify-between">
+                <p className="text-[15px] font-semibold">Parts of your story</p>
+                <p className="text-sm text-muted" aria-live="polite">
+                  {done.size} of {TOPICS.length}
+                </p>
+              </div>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface" aria-hidden>
+                <div className="h-full rounded-full bg-moss transition-all" style={{ width: `${(done.size / TOPICS.length) * 100}%` }} />
+              </div>
+              <ul className="mt-3 space-y-0.5" aria-label="Parts of a case study">
+                {TOPICS.map((t) => {
+                  const on = done.has(t.label);
+                  return (
+                    <li key={t.label}>
+                      <button
+                        type="button"
+                        onClick={() => addTopic(t.label)}
+                        className={`flex w-full items-start gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-surface ${focusRing}`}
+                      >
+                        <span
+                          aria-hidden
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${on ? "bg-moss text-white" : "border border-line text-muted"}`}
+                        >
+                          {on ? "✓" : "+"}
+                        </span>
+                        <span className="min-w-0">
+                          <span className={`block text-sm font-medium ${on ? "text-muted line-through decoration-moss/40" : ""}`}>{t.label}</span>
+                          {!on && <span className="block text-xs leading-snug text-muted">{t.hint}</span>}
+                          <span className="sr-only">{on ? " (covered)" : " (add its heading to your notes)"}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {!notes.trim() && (
+                <button
+                  type="button"
+                  onClick={useOutline}
+                  className={`mt-3 w-full rounded-xl border border-dashed border-line px-3 py-2 text-sm font-medium transition hover:border-foreground/40 ${focusRing}`}
+                >
+                  Use the full outline
+                </button>
+              )}
+            </div>
+
+          </aside>
         </form>
 
-        <p className="mt-6 flex items-center justify-center gap-2 text-sm text-muted">
-          <span aria-hidden className="flex h-5 w-5 items-center justify-center rounded-full bg-moss-soft text-[11px] text-moss">✓</span>
-          Vera only uses what you give it. Every line can show where it came from.
-        </p>
       </main>
     </>
+  );
+}
+
+/** A numbered step title: 1 Your work, 2 The project, 3 Your notes */
+function StepTitle({ n, id, title, hint }: { n: number; id: string; title: string; hint?: string }) {
+  return (
+    <div className="flex gap-3">
+      <span aria-hidden className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground text-sm font-semibold text-white">
+        {n}
+      </span>
+      <div>
+        <h2 id={id} className="text-lg font-semibold">
+          {title}
+        </h2>
+        {hint && <p className="mt-0.5 text-sm leading-relaxed text-muted">{hint}</p>}
+      </div>
+    </div>
   );
 }
