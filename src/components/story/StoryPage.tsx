@@ -5,7 +5,11 @@ import type { Device, Layout, Section, Story, Visual } from "@/lib/story";
 import type { Focus } from "@/lib/analysis";
 import { contrast, FONTS, fontsUrl, type Style } from "@/lib/style";
 import { GAP_OPTIONS } from "@/lib/topics";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+
+/** The phone frame picture (a real iPhone outline with a see-through screen). Downloads pass it in as a data URL. */
+export const PHONE_FRAME = "/frames/iphone.png";
+const PhoneFrame = createContext(PHONE_FRAME);
 
 export type Picture = { src: string; width: number; height: number; name: string; focus?: Focus };
 
@@ -101,9 +105,11 @@ export default function StoryPage({
   showSources = false,
   inApp = false,
   editor,
+  phoneFrame = PHONE_FRAME,
 }: {
   story: Story;
   design: Style;
+  phoneFrame?: string;
   pictures: Map<string, Picture>; // by item alias (M1…)
   showSources?: boolean;
   inApp?: boolean; // gaps and source chips only show inside Vera
@@ -126,6 +132,7 @@ export default function StoryPage({
   const t = (path: TextPath) => (editor ? (v: string) => editor.text(path, v) : undefined);
 
   return (
+    <PhoneFrame.Provider value={phoneFrame}>
     <div
       className={[
         "vs",
@@ -305,6 +312,7 @@ export default function StoryPage({
         </div>
       </footer>
     </div>
+    </PhoneFrame.Provider>
   );
 }
 
@@ -416,6 +424,7 @@ export function deviceFor(p: Picture, chosen: Device | undefined, big: boolean):
 }
 
 function Frame({ item, device, onPick }: { item: Item; device: Exclude<Device, "auto">; onPick?: (alias: string, rect: DOMRect) => void }) {
+  const frameSrc = useContext(PhoneFrame);
   const p = item.picture;
   const pick = onPick
     ? {
@@ -436,9 +445,10 @@ function Frame({ item, device, onPick }: { item: Item; device: Exclude<Device, "
   const cls = `vs-dev vs-${device}${onPick ? " vs-pickable" : ""}`;
   if (device === "phone")
     return (
-      <div className={cls} {...pick}>
-        <span className="vs-island" />
-        {img}
+      <div className={`${cls} vs-real`} {...pick}>
+        <div className="vs-screen">{img}</div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="vs-frame-img" src={frameSrc} alt="" aria-hidden />
       </div>
     );
   if (device === "tablet")
@@ -876,9 +886,21 @@ const CSS = `
 
 /* Devices */
 .vs-dev { position: relative; box-shadow: 0 40px 80px -30px rgba(20, 16, 10, .45); }
-.vs-phone { width: min(290px, 30%); min-width: 120px; padding: 3.2%; border-radius: 16% / 7.6%; background: var(--frame); }
-.vs-phone img { border-radius: 13.5% / 6.3%; }
-.vs-island { position: absolute; top: 19px; left: 50%; width: 28%; height: 22px; margin-left: -14%; border-radius: 99px; background: var(--frame); z-index: 1; }
+.vs-phone { width: min(290px, 30%); min-width: 120px; padding: 0; border-radius: 16% / 7.6%; background: var(--frame); }
+.vs-phone img { display: block; width: calc(100% - 7cqi); margin: 3.5cqi; border-radius: 13% / 6.1%; }
+/* The notch is sized from the phone itself (cqi = 1% of the phone width), so it always sits in the status bar */
+.vs-phone { container-type: inline-size; box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), 0 0 0 1px rgba(0,0,0,.28), 0 40px 80px -30px rgba(20,16,10,.45); }
+/* The real iPhone frame: the screen sits in the frame's opening, the frame picture on top (its island included) */
+.vs-phone.vs-real { aspect-ratio: 503 / 1033; padding: 0; background: none; border-radius: 0; box-shadow: none; filter: drop-shadow(0 28px 36px rgba(20, 16, 10, .32)); }
+.vs-phone.vs-real::before, .vs-phone.vs-real::after { display: none; }
+.vs-real .vs-screen { position: absolute; left: 4.3%; top: 1.65%; width: 91.6%; height: 96.6%; border-radius: 14% / 6.5%; overflow: hidden; background: #fff; }
+.vs-phone.vs-real .vs-screen img { width: 100%; height: 100%; margin: 0; border-radius: 0; object-fit: cover; object-position: top; }
+.vs-phone.vs-real img.vs-frame-img { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border-radius: 0; pointer-events: none; }
+/* Side buttons: volume on the left, power on the right */
+.vs-phone::before, .vs-phone::after { content: ""; position: absolute; width: 3px; background: var(--frame); border-radius: 2px; }
+.vs-phone::before { left: -3px; top: 22%; height: 9%; border-radius: 2px 0 0 2px; }
+.vs-phone::after { right: -3px; top: 27%; height: 13%; border-radius: 0 2px 2px 0; }
+.vs-island { position: absolute; top: 5.6cqi; left: 50%; width: 27cqi; height: 7.6cqi; transform: translateX(-50%); border-radius: 99px; background: var(--frame); z-index: 1; }
 .vs-tablet { width: min(520px, 60%); padding: 14px; border-radius: 34px; background: var(--frame); }
 .vs-tablet img { border-radius: 20px; }
 .vs-cam { position: absolute; top: 5px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 99px; background: #444; }
@@ -905,7 +927,6 @@ const CSS = `
 .vs-step { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; gap: 14px; min-width: 0; max-width: 260px; }
 .vs-step .vs-dev { width: 100%; min-width: 0; }
 
-.vs-step .vs-island { top: 13px; height: 14px; }
 .vs-step figcaption { font-size: 13px; letter-spacing: .1em; color: var(--muted); }
 .vs-arrow { display: flex; flex: none; align-self: center; padding: 0 clamp(6px, 1.2vw, 16px) 30px; color: var(--muted); }
 .vs-compare { align-items: flex-start; gap: clamp(20px, 5vw, 72px); }
@@ -922,9 +943,7 @@ const CSS = `
 .vs-zoomimg { width: 100%; border-radius: 22px; background-color: #fff; background-repeat: no-repeat; box-shadow: 0 50px 90px -30px rgba(20, 16, 10, .5), 0 0 0 1px rgba(0,0,0,.04); }
 .vs-zoom figcaption { margin-top: 14px; font-size: 15px; color: var(--muted); }
 .vs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); justify-items: center; align-items: start; gap: clamp(16px, 3vw, 36px); }
-.vs-grid .vs-phone { width: 100%; max-width: 240px; min-width: 0; padding: 7px; border-radius: 34px; }
-.vs-grid .vs-phone img { border-radius: 28px; }
-.vs-grid .vs-island { top: 14px; height: 15px; }
+.vs-grid .vs-phone { width: 100%; max-width: 240px; min-width: 0; }
 .vs-grid.vs-wide { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
 .vs-grid .vs-tablet { width: 100%; }
 
@@ -1011,7 +1030,16 @@ const CSS = `
 .vs-h-split .vs-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .vs-h-split .vs-cover { margin-top: 0; }
 .vs-h-split .vs-cover .vs-stage { min-height: 520px; }
-.vs-h-split .vs-cover .vs-phones .vs-phone { width: min(230px, 30%); }
+/* Side-by-side cover: bigger phones, fanned out and slightly overlapping */
+.vs-h-split .vs-cover .vs-stage { padding: clamp(28px, 4vw, 56px) clamp(16px, 2.5vw, 32px); }
+.vs-h-split .vs-cover .vs-phones { gap: 0; }
+.vs-h-split .vs-cover .vs-phones .vs-phone { width: 46%; min-width: 0; }
+.vs-h-split .vs-cover .vs-phones.vs-n3 .vs-phone { width: 40%; }
+.vs-h-split .vs-cover .vs-phones .vs-phone + .vs-phone { margin-left: -7%; }
+.vs-h-split .vs-cover .vs-phones.vs-n3 .vs-phone:nth-child(1) { transform: translateY(6%) rotate(-6deg); }
+.vs-h-split .vs-cover .vs-phones.vs-n3 .vs-phone:nth-child(3) { transform: translateY(6%) rotate(6deg); }
+.vs-h-split .vs-cover .vs-phones.vs-n2 .vs-phone:nth-child(1) { transform: translateY(-3%) rotate(-4deg); }
+.vs-h-split .vs-cover .vs-phones.vs-n2 .vs-phone:nth-child(2) { transform: translateY(5%) rotate(4deg); z-index: 1; }
 @media (max-width: 900px) { .vs-h-split .vs-hero { grid-template-columns: 1fr; } }
 
 .vs-foot { padding: 40px 0 56px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }

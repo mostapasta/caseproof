@@ -2,7 +2,7 @@
 // It draws the same StoryPage as Vera shows, without sources, gaps or editing tools.
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import StoryPage, { type Picture } from "@/components/story/StoryPage";
+import StoryPage, { PHONE_FRAME, type Picture } from "@/components/story/StoryPage";
 import { slug, toDataUrl, zip } from "./files";
 import type { Story } from "./story";
 import { topicTitle } from "./story";
@@ -25,9 +25,13 @@ const usedScreens = (story: Story) =>
 /** The case study as one complete web page */
 export async function storyHtml(story: Story, design: Style, pictures: Map<string, Picture>, forPrint = false): Promise<string> {
   const pics = await embedded(pictures, usedScreens(story));
+  const frame = await fetch(PHONE_FRAME)
+    .then((r) => r.blob())
+    .then(toDataUrl)
+    .catch(() => PHONE_FRAME); // the phone frame goes inside the file too
   const host = document.createElement("div");
   const root = createRoot(host);
-  flushSync(() => root.render(<StoryPage story={story} design={design} pictures={pics} />));
+  flushSync(() => root.render(<StoryPage story={story} design={design} pictures={pics} phoneFrame={frame} />));
   const body = host.innerHTML;
   root.unmount();
   const description = (story.tagline?.text ?? "").replace(/"/g, "&quot;");
