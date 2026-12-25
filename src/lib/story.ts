@@ -10,7 +10,7 @@ export type SectionKind = "text" | "gap";
 
 /** How a section's screens are arranged, and in which device */
 export type Layout = "auto" | "trio" | "flow" | "compare" | "single" | "detail" | "grid";
-export type Device = "auto" | "phone" | "tablet" | "laptop" | "browser" | "plain";
+export type Device = "auto" | "phone" | "simple" | "tablet" | "laptop" | "browser" | "plain"; // phone = the real iPhone frame, simple = the drawn one
 export type Visual = { layout: Layout; device: Device; labels?: string[] }; // labels: "Before" / "After" for compare
 export const LAYOUTS: { key: Layout; label: string; hint: string }[] = [
   { key: "auto", label: "Auto", hint: "Vera picks" },
@@ -23,7 +23,8 @@ export const LAYOUTS: { key: Layout; label: string; hint: string }[] = [
 ];
 export const DEVICES: { key: Device; label: string }[] = [
   { key: "auto", label: "Auto" },
-  { key: "phone", label: "Phone" },
+  { key: "phone", label: "iPhone" },
+  { key: "simple", label: "Simple phone" },
   { key: "tablet", label: "Tablet" },
   { key: "laptop", label: "Laptop" },
   { key: "browser", label: "Browser" },

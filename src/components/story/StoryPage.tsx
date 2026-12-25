@@ -9,6 +9,8 @@ import { createContext, useContext, useEffect, useState } from "react";
 
 /** The phone frame picture (a real iPhone outline with a see-through screen). Downloads pass it in as a data URL. */
 export const PHONE_FRAME = "/frames/iphone.png";
+/** A studio photo is already a finished picture: it fills its area edge to edge, no frame or backdrop */
+export const STUDIO_PHOTO = "Studio photo";
 const PhoneFrame = createContext(PHONE_FRAME);
 
 export type Picture = { src: string; width: number; height: number; name: string; focus?: Focus };
@@ -443,6 +445,13 @@ function Frame({ item, device, onPick }: { item: Item; device: Exclude<Device, "
   // eslint-disable-next-line @next/next/no-img-element
   const img = <img src={p.src} alt={p.name} width={p.width} height={p.height} />;
   const cls = `vs-dev vs-${device}${onPick ? " vs-pickable" : ""}`;
+  if (device === "simple")
+    return (
+      <div className={`vs-dev vs-phone vs-simple${onPick ? " vs-pickable" : ""}`} {...pick}>
+        <span className="vs-island" />
+        {img}
+      </div>
+    );
   if (device === "phone")
     return (
       <div className={`${cls} vs-real`} {...pick}>
@@ -532,7 +541,7 @@ function Stage({
     if (layout === "single") {
       const d = dev(items[0], true);
       body = (
-        <div className={`vs-stage vs-single vs-on-${d}`}>
+        <div className={`vs-stage vs-single vs-on-${d}${items[0].picture.name === STUDIO_PHOTO ? " vs-photo" : ""}`}>
           <div className="vs-tilt">
             <Frame item={items[0]} device={d} onPick={pick} />
           </div>
@@ -915,8 +924,12 @@ const CSS = `
 .vs-plain { width: 100%; max-width: 760px; overflow: hidden; border-radius: 18px; }
 
 /* Compositions */
+.vs-stage.vs-photo { padding: 0; background: none; }
+.vs-photo .vs-tilt { perspective: none; }
+.vs-photo .vs-plain { max-width: none; border-radius: var(--rs); box-shadow: none; }
+.vs-photo .vs-plain img { display: block; width: 100%; height: auto; }
 .vs-single .vs-tilt { display: flex; justify-content: center; width: 100%; perspective: 1600px; }
-.vs-single.vs-on-phone .vs-phone { width: min(320px, 58%); transform: rotateY(-14deg) rotateX(6deg) rotateZ(2deg); }
+.vs-single.vs-on-phone .vs-phone, .vs-single.vs-on-simple .vs-phone { width: min(320px, 58%); transform: rotateY(-14deg) rotateX(6deg) rotateZ(2deg); }
 .vs-single.vs-on-tablet .vs-tablet { width: min(620px, 80%); transform: rotateY(-10deg) rotateX(5deg); }
 .vs-phones.vs-n3 .vs-phone:nth-child(1) { transform: translateY(8%) rotate(-4deg); }
 .vs-phones.vs-n3 .vs-phone:nth-child(2) { transform: translateY(-4%); z-index: 1; }
