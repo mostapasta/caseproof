@@ -466,7 +466,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
         onRewrite={analysis ? () => write(analysis, story) : undefined}
       />
 
-      <div className={`mx-auto w-full max-w-[1400px] px-3 pb-16 pt-6 sm:px-6 ${askOpen ? "xl:pr-[436px]" : ""}`}>
+      <div className={`mx-auto w-full max-w-[1400px] px-3 pb-16 pt-6 sm:px-6 ${askOpen ? "xl:pr-[464px]" : ""}`}>
       {mode === "edit" && <EditTip />}
 
       {/* Vera read the work again after this was written: offer to rewrite with the new findings */}
@@ -982,7 +982,7 @@ function AskPanel({
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
+    if (chat.length || busy) list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); // the greeting stays at the top
   }, [chat.length, busy]);
   useEffect(() => input.current?.focus(), []);
   const send = (m: string) => {
@@ -991,82 +991,158 @@ function AskPanel({
     setText("");
   };
   const lastVera = [...chat].reverse().find((m) => m.role === "vera");
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (m: ChatMessage) => {
+    navigator.clipboard?.writeText(m.text).then(() => {
+      setCopied(m.id);
+      window.setTimeout(() => setCopied((c) => (c === m.id ? null : c)), 1500);
+    });
+  };
 
   return (
-    <aside aria-label="Ask Vera" className="fixed bottom-4 right-4 top-[76px] z-40 flex w-[calc(100%-2rem)] max-w-[400px] flex-col overflow-hidden rounded-[28px] border border-line bg-white shadow-lift">
-      <div className="flex items-center justify-between border-b border-line px-5 py-4">
-        <div>
-          <p className="flex items-center gap-2 text-[15px] font-semibold">
-            <span aria-hidden className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-sm text-white">✦</span> Ask Vera
-          </p>
-          <p className="mt-0.5 text-xs text-muted">Change the look, layout, screens, sections or words.</p>
-        </div>
-        <button type="button" onClick={onClose} aria-label="Close Ask Vera" className={`flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground ${focusRing}`}>
+    <aside
+      aria-label="Ask Vera"
+      className="vera-slide-in fixed bottom-0 right-0 top-16 z-40 flex w-full flex-col border-l border-line bg-canvas sm:w-[440px]"
+    >
+      {/* Collapse handle on the panel's edge */}
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close Ask Vera"
+        title="Close"
+        className={`absolute -left-5 top-1/2 hidden h-16 w-10 -translate-y-1/2 items-center justify-center rounded-2xl border border-line bg-white text-muted shadow-soft transition hover:text-foreground sm:flex ${focusRing}`}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M9 18l6-6-6-6" />
+        </svg>
+      </button>
+
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3 px-6 pb-3 pt-5">
+        <p className="flex items-center gap-2.5 text-[15px] font-semibold">
+          <Logo size={26} /> Ask Vera
+        </p>
+        <button type="button" onClick={onClose} aria-label="Close Ask Vera" className={`flex h-9 w-9 items-center justify-center rounded-full text-lg text-muted hover:bg-surface hover:text-foreground ${focusRing}`}>
           ×
         </button>
       </div>
 
-      <div ref={list} className="flex-1 space-y-3 overflow-y-auto px-5 py-5" aria-live="polite">
+      {/* The conversation */}
+      <div ref={list} className="flex-1 overflow-y-auto px-6 pb-6 pt-2" aria-live="polite">
         {chat.length === 0 && (
-          <div>
-            <p className="text-[15px] leading-relaxed">
-              Tell me what you’d like, like you’d tell a designer. I change the page right away, and you can undo anything.
+          <div className="pt-4">
+            <Logo size={44} />
+            <p className="mt-5 font-display text-[26px] leading-tight tracking-[-0.02em]" style={{ fontFamily: "var(--font-display)" }}>
+              What should we change?
             </p>
-            <p className="mt-2 text-sm leading-relaxed text-muted">I only use what’s in your work or what you tell me here. I won’t make things up.</p>
-            <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-muted">Try</p>
-            <div className="mt-2 space-y-2">
+            <p className="mt-3 text-[15px] leading-relaxed text-muted">
+              Tell me what you’d like, like you’d tell a designer. I change the page right away, and you can undo anything. I only use what’s
+              in your work or what you tell me here, so I won’t make things up.
+            </p>
+            <p className="mt-7 text-xs font-semibold uppercase tracking-wider text-muted">Try</p>
+            <div className="mt-2.5 grid gap-2">
               {EXAMPLES.map((e) => (
-                <button key={e} type="button" onClick={() => send(e)} className={`block w-full rounded-2xl border border-line px-3.5 py-2.5 text-left text-sm transition hover:border-foreground/40 hover:bg-surface ${focusRing}`}>
+                <button
+                  key={e}
+                  type="button"
+                  onClick={() => send(e)}
+                  className={`group flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-left text-[15px] transition hover:border-foreground/30 ${focusRing}`}
+                >
                   {e}
+                  <span aria-hidden className="text-muted transition group-hover:translate-x-0.5 group-hover:text-brand">→</span>
                 </button>
               ))}
             </div>
-            {practice && <p className="mt-5 rounded-2xl bg-accent-soft p-3 text-xs leading-relaxed">Practice mode: I understand only simple requests until an AI key is added.</p>}
+            {practice && <p className="mt-6 rounded-2xl bg-accent-soft p-3.5 text-sm leading-relaxed">Practice mode: I understand only simple requests until an AI key is added.</p>}
           </div>
         )}
-        {chat.map((m) =>
-          m.role === "user" ? (
-            <div key={m.id} className="ml-8 rounded-2xl rounded-br-md bg-foreground px-3.5 py-2.5 text-[15px] leading-relaxed text-white">
-              {m.text}
+
+        <div className="space-y-6">
+          {chat.map((m) =>
+            m.role === "user" ? (
+              <div key={m.id} className="flex justify-end">
+                <p className="max-w-[85%] whitespace-pre-line rounded-3xl rounded-br-lg bg-white px-4 py-3 text-[15px] leading-relaxed shadow-soft ring-1 ring-line">{m.text}</p>
+              </div>
+            ) : (
+              <div key={m.id}>
+                <div className="flex gap-3">
+                  <span className="mt-0.5 shrink-0">
+                    <Logo size={22} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className={`whitespace-pre-line text-[16px] leading-[1.7] ${m.error ? "rounded-2xl bg-accent-soft px-3.5 py-2.5" : ""}`}>{m.text}</p>
+                    {m.skipped && m.skipped.length > 0 && (
+                      <p className="mt-2 text-sm leading-relaxed text-muted">
+                        <span className="font-medium text-foreground">Not done:</span> {m.skipped.join("; ")}.
+                      </p>
+                    )}
+                    {/* Actions under the reply */}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1 text-muted">
+                      <button type="button" onClick={() => copy(m)} title="Copy" aria-label="Copy reply" className={chatIcon}>
+                        {copied === m.id ? (
+                          <span className="text-xs font-medium text-moss">Copied</span>
+                        ) : (
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                            <rect x="9" y="9" width="12" height="12" rx="2.5" />
+                            <path d="M5 15V5a2 2 0 012-2h10" />
+                          </svg>
+                        )}
+                      </button>
+                      {m.changed && (
+                        <span className="ml-1 inline-flex h-7 items-center gap-1.5 rounded-full bg-moss-soft px-2.5 text-xs font-medium text-moss">
+                          <span aria-hidden>✓</span> Page updated
+                        </span>
+                      )}
+                      {m.changed && m === lastVera && canUndo && (
+                        <button type="button" onClick={onUndo} className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium hover:bg-surface hover:text-foreground ${focusRing}`}>
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                            <path d="M9 14L4 9l5-5" />
+                            <path d="M4 9h10.5a5.5 5.5 0 010 11H11" />
+                          </svg>
+                          Undo this
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ),
+          )}
+          {busy && (
+            <div className="flex items-center gap-3 text-[15px] text-muted">
+              <span className="vera-pulse shrink-0">
+                <Logo size={22} />
+              </span>
+              Vera is working on it…
             </div>
-          ) : (
-            <div key={m.id} className="mr-6">
-              <div className={`rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[15px] leading-relaxed ${m.error ? "bg-accent-soft" : "bg-surface"}`}>{m.text}</div>
-              {m.skipped && m.skipped.length > 0 && (
-                <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted">Not done: {m.skipped.join("; ")}.</p>
-              )}
-              {m.changed && m === lastVera && canUndo && (
-                <button type="button" onClick={onUndo} className={`mt-1.5 rounded-full px-2 py-1 text-xs font-medium text-muted hover:bg-surface hover:text-foreground ${focusRing}`}>
-                  ↶ Undo this
-                </button>
-              )}
-            </div>
-          ),
-        )}
-        {busy && (
-          <div className="mr-6 inline-flex items-center gap-2 rounded-2xl rounded-bl-md bg-surface px-3.5 py-3 text-sm text-muted">
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-brand" aria-hidden /> Vera is working on it…
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      <div className="border-t border-line p-3">
-        <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+      {/* Suggestions and the message box */}
+      <div className="px-4 pb-4">
+        <div className="-mx-1 mb-2.5 flex gap-1.5 overflow-x-auto px-1 pb-1">
           {QUICK.map((q) => (
-            <button key={q} type="button" disabled={busy} onClick={() => send(q)} className={`h-8 shrink-0 rounded-full border border-line px-3 text-xs transition hover:border-foreground/40 disabled:opacity-50 ${focusRing}`}>
+            <button
+              key={q}
+              type="button"
+              disabled={busy}
+              onClick={() => send(q)}
+              className={`h-8 shrink-0 rounded-full border border-line bg-white px-3 text-[13px] transition hover:border-foreground/40 disabled:opacity-50 ${focusRing}`}
+            >
               {q}
             </button>
           ))}
         </div>
-        <div className="flex items-end gap-2 rounded-2xl border border-line p-1.5 focus-within:border-foreground">
+        <div className="rounded-[26px] border border-line bg-white p-2 shadow-soft transition focus-within:border-foreground/40 focus-within:shadow-lift">
           <textarea
             ref={input}
-            rows={1}
+            rows={2}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
               e.target.style.height = "auto";
-              e.target.style.height = `${Math.min(140, e.target.scrollHeight)}px`;
+              e.target.style.height = `${Math.min(180, Math.max(56, e.target.scrollHeight))}px`;
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -1076,22 +1152,29 @@ function AskPanel({
             }}
             placeholder="Ask Vera to change anything…"
             aria-label="Message to Vera"
-            className="max-h-36 min-h-9 flex-1 resize-none bg-transparent px-2.5 py-1.5 text-[15px] leading-relaxed outline-none"
+            className="block max-h-44 min-h-14 w-full resize-none bg-transparent px-3 pt-2 text-[16px] leading-relaxed outline-none placeholder:text-muted/70"
           />
-          <button
-            type="button"
-            onClick={() => send(text)}
-            disabled={!text.trim() || busy}
-            aria-label="Send"
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-white transition disabled:bg-line disabled:text-muted ${focusRing}`}
-          >
-            ↑
-          </button>
+          <div className="flex items-center justify-between px-2 pb-1 pt-1">
+            <p className="text-xs text-muted">Enter to send · Shift + Enter for a new line</p>
+            <button
+              type="button"
+              onClick={() => send(text)}
+              disabled={!text.trim() || busy}
+              aria-label="Send"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-white transition hover:brightness-95 disabled:bg-line disabled:text-muted ${focusRing}`}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M12 19V5M5 12l7-7 7 7" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </aside>
   );
 }
+
+const chatIcon = `inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 hover:bg-surface hover:text-foreground ${focusRing}`;
 
 /** The Design menu: whole templates, colour variations, or ask Vera for a custom one */
 function DesignMenu({ current, onPick, onAsk }: { current: Style; onPick: (s: Style, label: string) => void; onAsk: () => void }) {
@@ -1189,7 +1272,7 @@ function DesignMenu({ current, onPick, onAsk }: { current: Style; onPick: (s: St
                 onAsk();
               }}
             >
-              ✦ Ask Vera
+              <Logo size={18} /> Ask Vera
             </button>
           </div>
         </div>
@@ -1338,9 +1421,9 @@ function EditorBar({
             onClick={onAsk}
             aria-pressed={askOpen}
             aria-label="Ask Vera"
-            className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-medium transition md:px-4 ${focusRing} ${askOpen ? "border-brand bg-brand-soft text-foreground" : "border-line bg-white hover:border-foreground/40"}`}
+            className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border pl-2 pr-2 text-sm font-medium transition md:pr-4 ${focusRing} ${askOpen ? "border-brand bg-brand-soft text-foreground" : "border-line bg-white hover:border-foreground/40"}`}
           >
-            <span aria-hidden className="text-brand">✦</span>
+            <Logo size={20} />
             <span className="hidden md:inline">Ask Vera</span>
           </button>
           {share}
