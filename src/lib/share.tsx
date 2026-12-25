@@ -7,6 +7,7 @@ import { slug, toDataUrl, zip } from "./files";
 import type { Story } from "./story";
 import { topicTitle } from "./story";
 import type { Style } from "./style";
+import { isSafeRich, listKey, richToMarkdown } from "./textStyle";
 
 /** The pictures as data URLs, so the page file works on its own, offline and anywhere. */
 async function embedded(pictures: Map<string, Picture>, used: Set<string>) {
@@ -95,7 +96,7 @@ export async function downloadMarkdown(story: Story, pictures: Map<string, Pictu
   }
   const img = (alias: string) => (names.has(alias) ? `![${pictures.get(alias)?.name ?? "Screen"}](${names.get(alias)})\n` : "");
   const md: string[] = [`# ${story.title}`, ""];
-  if (story.tagline) md.push(`*${story.tagline.text}*`, "");
+  if (story.tagline) md.push(`*${isSafeRich(story.tagline.rich) ? richToMarkdown(story.tagline.rich) : story.tagline.text}*`, "");
   const meta = [
     ["Role", story.meta.role],
     ["Team", story.meta.team],
@@ -108,7 +109,10 @@ export async function downloadMarkdown(story: Story, pictures: Map<string, Pictu
     if (s.hidden || s.kind === "gap") continue;
     md.push(`## ${s.label || topicTitle(s.topic)}`, "");
     if (s.headline && s.headline !== s.label) md.push(`### ${s.headline}`, "");
-    if (s.lines.length) md.push(s.lines.map((l) => l.text).join(" "), "");
+    if (s.lines.length) {
+      const words = s.lines.map((l) => (isSafeRich(l.rich) ? richToMarkdown(l.rich) : l.text));
+      md.push(story.textStyles?.[listKey(s.id)]?.list ? words.map((w) => `- ${w}`).join("\n") : words.join(" "), "");
+    }
     if (s.metrics.length) md.push(...s.metrics.map((m) => `- **${m.value}** ${m.label}`), "");
     for (const p of s.personas) {
       md.push(`**${p.name}**${p.label ? ` · ${p.label}` : ""}`, "");

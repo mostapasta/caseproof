@@ -5,7 +5,7 @@ import Link from "next/link";
 import Logo from "@/components/Logo";
 import { flushSync } from "react-dom";
 import Title from "@/components/Title";
-import StoryPage, { type Picture, type StoryEditor } from "@/components/story/StoryPage";
+import StoryPage, { type Picture, type StoryEditor, type TextPath } from "@/components/story/StoryPage";
 import { btnGhost, btnPrimary, btnSmallDark, focusRing } from "@/components/ui";
 import { addAnswer, addMaterial, getAnalysis, getStory, listMaterials, saveAnswer, saveStory } from "@/lib/db";
 import * as edits from "@/lib/storyEdits";
@@ -18,7 +18,8 @@ import { completeFacts, type Analysis } from "@/lib/analysis";
 import { buildStory, DEVICES, keepDesignerWork, LAYOUTS, type Story, type Visual } from "@/lib/story";
 import { THEMES } from "@/lib/themes";
 import { composeStudio, fitsStudio } from "@/lib/studio";
-import { applyDesign, COLOR_LOOKS, describeStyle, FONTS, styleOf, TEMPLATES, tidyStyle, type Style } from "@/lib/style";
+import { applyDesign, COLOR_LOOKS, contrast, describeStyle, FONT_KEYS, FONTS, styleOf, TEMPLATES, tidyStyle, type Style } from "@/lib/style";
+import { canFormatWords, listKey, pathKey, type TextStyle } from "@/lib/textStyle";
 import type { Project } from "@/lib/types";
 
 // The case study page: Vera writes the story from what it found, then shows the finished page.
@@ -30,6 +31,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
   const [error, setError] = useState<string | null>(null);
   const [sources, setSources] = useState(true);
   const [mode, setMode] = useState<"edit" | "preview">("edit");
+  const [picked, setPicked] = useState<TextPath | null>(null); // the text the format bar is styling
   const [picking, setPicking] = useState<{ target: { section: string; alias: string | null }; at: DOMRect } | null>(null);
   const [undo, setUndo] = useState<Story[]>([]);
   const [toast, setToast] = useState<string | null>(null);
@@ -118,6 +120,28 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
     };
   }, [project.id, write]);
 
+  // The format bar goes away when you click somewhere else, press Esc, or switch to Preview
+  useEffect(() => {
+    if (!picked) return;
+    const away = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest("[data-tkey], .vera-format, .vera-format-menu, aside[aria-label='Ask Vera']")) return;
+      setPicked(null);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !(document.activeElement as HTMLElement | null)?.isContentEditable) setPicked(null);
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [picked]);
+  useEffect(() => {
+    if (mode !== "edit") setPicked(null);
+  }, [mode]);
+
   /* ---------- Editing ---------- */
 
   // Every change is saved at once, and the version before it can be brought back with Undo
@@ -147,7 +171,9 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
   };
 
   const editor: StoryEditor = {
-    text: (path, value) => change((s) => edits.editText(s, path, value)),
+    text: (path, value, rich) => change((s) => edits.editText(s, path, value, rich)),
+    select: (path) => setPicked(path),
+    selected: picked ? pathKey(picked) : undefined,
     remove: (path) => change((s) => edits.removeItem(s, path), "Removed."),
     addLine: (section) => {
       const lineId = Math.random().toString(36).slice(2, 10);
@@ -484,6 +510,43 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
             </button>
           </div>
         </div>
+      )}
+
+      {/* The format bar for the selected text */}
+      {mode === "edit" && picked && (
+        <FormatBar
+          key={pathKey(picked)}
+          path={picked}
+          story={story}
+          design={design}
+          onStyle={(patch) => change((s) => edits.setTextStyle(s, pathKey(picked), patch))}
+          onReset={() => change((s) => edits.setTextStyle(s, pathKey(picked), null), "Back to the design’s style.")}
+          onResetAll={() =>
+            change(
+              (s) => ({ ...s, textStyles: Object.fromEntries(Object.entries(s.textStyles ?? {}).filter(([k]) => k.startsWith("list:"))) }),
+              "Every text follows the design again.",
+            )
+          }
+          onAsk={(label, text) => {
+            setAskOpen(true);
+            const quote = text.length > 90 ? `${text.slice(0, 88).trim()}…` : text;
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent("vera:ask-draft", { detail: `About ${label} (“${quote}”): ` })), 60);
+          }}
+          onList={picked.at === "line" ? () => change((s) => edits.setTextStyle(s, listKey(picked.section), { list: s.textStyles?.[listKey(picked.section)]?.list ? undefined : true })) : undefined}
+          onDelete={
+            picked.at === "line" || picked.at === "tagline"
+              ? () => {
+                  change((s) => edits.editText(s, picked, ""), "Deleted.");
+                  setPicked(null);
+                }
+              : picked.at === "metric" || picked.at === "stage" || picked.at === "competitor" || picked.at === "persona"
+                ? () => {
+                    change((s) => edits.removeItem(s, picked), "Removed.");
+                    setPicked(null);
+                  }
+                : undefined
+          }
+        />
       )}
 
       {/* The page */}
@@ -1617,3 +1680,437 @@ function EditTip() {
     </div>
   );
 }
+
+/* ---------- The format bar: styling the selected text ---------- */
+
+const SWATCHES = ["#111111", "#4b5563", "#9ca3af", "#e5603b", "#dc2626", "#ca8a04", "#16a34a", "#0d9488", "#2563eb", "#7c3aed", "#db2777", "#ffffff"];
+const CASES: { key: TextStyle["case"]; label: string; title: string }[] = [
+  { key: undefined, label: "Aa", title: "As written" },
+  { key: "upper", label: "AA", title: "UPPERCASE" },
+  { key: "lower", label: "aa", title: "lowercase" },
+  { key: "capitalize", label: "Ab", title: "Each Word Capitalised" },
+];
+const ALIGNS = [
+  { key: "left" as const, title: "Align left", d: "M4 6h16M4 12h10M4 18h13" },
+  { key: "center" as const, title: "Centre", d: "M4 6h16M7 12h10M5.5 18h13" },
+  { key: "right" as const, title: "Align right", d: "M4 6h16M10 12h10M7 18h13" },
+];
+
+/** What the selected text is, in words (for Ask Vera and screen readers) */
+function pathLabel(p: TextPath, story: Story) {
+  const sec = "section" in p ? story.sections.find((x) => x.id === p.section)?.label : undefined;
+  switch (p.at) {
+    case "title":
+      return "the title";
+    case "tagline":
+      return "the intro line";
+    case "meta":
+      return `the ${p.key}`;
+    case "headline":
+      return `the ${sec ?? ""} headline`;
+    case "label":
+      return `the ${sec ?? ""} label`;
+    case "line":
+      return `this sentence in ${sec ?? "the section"}`;
+    case "metric":
+      return `this number in ${sec ?? "the section"}`;
+    default:
+      return `this text in ${sec ?? "the section"}`;
+  }
+}
+
+/** Is there a word selection inside this element? */
+function selectionIn(el: HTMLElement | null) {
+  const sel = window.getSelection();
+  if (!el || !sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0);
+  return el.contains(r.commonAncestorContainer) ? r : null;
+}
+
+/** A selection as character positions in an element's text, and back */
+function offsetsOf(el: HTMLElement, r: Range) {
+  const before = document.createRange();
+  before.selectNodeContents(el);
+  before.setEnd(r.startContainer, r.startOffset);
+  const start = before.toString().length;
+  return { start, end: start + r.toString().length };
+}
+function rangeAt(el: HTMLElement, start: number, end: number) {
+  const r = document.createRange();
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let seen = 0;
+  let node: Node | null;
+  let set = false;
+  while ((node = walker.nextNode())) {
+    const len = node.textContent?.length ?? 0;
+    if (!set && start <= seen + len) {
+      r.setStart(node, start - seen);
+      set = true;
+    }
+    if (set && end <= seen + len) {
+      r.setEnd(node, end - seen);
+      return r;
+    }
+    seen += len;
+  }
+  r.selectNodeContents(el);
+  return r;
+}
+
+function FormatBar({
+  path,
+  story,
+  design,
+  onStyle,
+  onReset,
+  onResetAll,
+  onAsk,
+  onDelete,
+  onList,
+}: {
+  path: TextPath;
+  story: Story;
+  design: Style;
+  onStyle: (patch: Partial<TextStyle>) => void;
+  onReset: () => void;
+  onResetAll: () => void;
+  onAsk: (label: string, text: string) => void;
+  onDelete?: () => void;
+  onList?: () => void;
+}) {
+  const key = pathKey(path);
+  const look = story.textStyles?.[key] ?? {};
+  const words = canFormatWords(path);
+  const bar = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; below: boolean; h: number } | null>(null);
+  const [menu, setMenu] = useState<"font" | "color" | "more" | "link" | null>(null);
+  const [, tick] = useState(0); // re-read the word formatting under the cursor
+  const savedRange = useRef<{ start: number; end: number } | null>(null); // as character positions: the text is redrawn when it saves
+  const [link, setLink] = useState("https://");
+  const el = () => document.querySelector<HTMLElement>(`[data-tkey="${CSS.escape(key)}"]`);
+
+  // Stay just above the selected text (or below it when there's no room), inside the window
+  useEffect(() => {
+    let frame = 0;
+    const place = () => {
+      const target = el();
+      const b = bar.current;
+      if (!target || !b) return setPos(null);
+      const r = target.getBoundingClientRect();
+      const w = b.offsetWidth;
+      const h = b.offsetHeight;
+      const below = r.top - h - 12 < 72;
+      const next = { top: below ? r.bottom + 12 : r.top - h - 12, left: Math.min(Math.max(12, r.left), window.innerWidth - w - 12), below, h };
+      setPos((p) => (p && p.top === next.top && p.left === next.left && p.h === next.h ? p : next));
+    };
+    const loop = () => {
+      place();
+      frame = requestAnimationFrame(loop);
+    };
+    loop();
+    const onSel = () => tick((n) => n + 1);
+    document.addEventListener("selectionchange", onSel);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("selectionchange", onSel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const keep = (e: React.MouseEvent) => e.preventDefault(); // keep the text focused and its words selected
+  const size = (() => {
+    const t = el();
+    return t ? Math.round(parseFloat(getComputedStyle(t).fontSize)) : look.size ?? 16;
+  })();
+  const color = look.color ?? (() => {
+    const t = el();
+    if (!t) return design.colors.fg;
+    const m = getComputedStyle(t).color.match(/\d+/g);
+    return m ? `#${m.slice(0, 3).map((x) => Number(x).toString(16).padStart(2, "0")).join("")}` : design.colors.fg;
+  })();
+
+  // B / I / U / S: on the selected words of a sentence, else on the whole text
+  const toggle = (which: "bold" | "italic" | "underline" | "strike") => {
+    const range = words ? selectionIn(el()) : null;
+    if (range) {
+      document.execCommand(which === "strike" ? "strikeThrough" : which);
+      tick((n) => n + 1);
+      return;
+    }
+    onStyle({ [which]: look[which] ? undefined : true });
+  };
+  const on = (which: "bold" | "italic" | "underline" | "strike") => {
+    if (words && selectionIn(el())) {
+      try {
+        return document.queryCommandState(which === "strike" ? "strikeThrough" : which);
+      } catch {
+        return false;
+      }
+    }
+    return Boolean(look[which]);
+  };
+  const inLink = () => {
+    const n = window.getSelection()?.anchorNode;
+    return Boolean(n && el()?.contains(n) && (n instanceof HTMLElement ? n : n.parentElement)?.closest("a"));
+  };
+  const caseNow = CASES.findIndex((c) => c.key === look.case);
+  const alignNow = look.align ?? "left";
+  const sectionId = "section" in path ? path.section : undefined;
+  const listOn = Boolean(sectionId && story.textStyles?.[listKey(sectionId)]?.list);
+  const readable = contrast(color, design.colors.bg) >= 3;
+
+  const btn = (active = false) =>
+    `inline-flex h-9 min-w-9 items-center justify-center rounded-xl px-2 text-[15px] transition ${focusRing} ${active ? "bg-brand-soft text-foreground ring-1 ring-brand/40" : "text-foreground hover:bg-surface"} disabled:cursor-not-allowed disabled:opacity-35`;
+  const sep = <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-line" />;
+
+  return (
+    <div
+      ref={bar}
+      role="toolbar"
+      aria-label={`Format ${pathLabel(path, story)}`}
+      className="vera-format fixed z-[45] flex max-w-[calc(100vw-24px)] items-center gap-0.5 overflow-x-auto rounded-2xl border border-line bg-white p-1.5 shadow-lift"
+      style={pos ? { top: pos.top, left: pos.left } : { visibility: "hidden", top: 0, left: 0 }}
+      onMouseDown={(e) => {
+        if (!(e.target as HTMLElement).closest("input")) keep(e);
+      }}
+    >
+      {/* Ask Vera about this text */}
+      <button type="button" className={`${btn()} gap-2 pl-1.5 pr-3 font-medium`} onClick={() => onAsk(pathLabel(path, story), el()?.textContent ?? "")}>
+        <Logo size={22} /> Ask Vera
+      </button>
+      {sep}
+
+      {/* Font */}
+      <div className="relative shrink-0">
+        <button type="button" aria-expanded={menu === "font"} className={`${btn(menu === "font")} w-40 justify-between gap-2 border border-line px-3`} onClick={() => setMenu(menu === "font" ? null : "font")}>
+          <span className="truncate" style={{ fontFamily: look.font ? FONTS[look.font].css : undefined }}>
+            {look.font ? FONTS[look.font].label : "Design font"}
+          </span>
+          <span aria-hidden className="text-xs text-muted">▾</span>
+        </button>
+      </div>
+
+      {/* Size */}
+      <div className="flex shrink-0 items-center rounded-xl border border-line">
+        <button type="button" aria-label="Smaller" className={btn()} onClick={() => onStyle({ size: Math.max(10, size - (size > 40 ? 4 : 1)) })}>
+          −
+        </button>
+        <button type="button" title="Back to the design's size" className="w-10 text-center text-[15px] tabular-nums" onClick={() => onStyle({ size: undefined })}>
+          {size}
+        </button>
+        <button type="button" aria-label="Bigger" className={btn()} onClick={() => onStyle({ size: Math.min(200, size + (size >= 40 ? 4 : 1)) })}>
+          +
+        </button>
+      </div>
+      {sep}
+
+      {/* Colour */}
+      <div className="relative shrink-0">
+        <button type="button" aria-label="Text colour" aria-expanded={menu === "color"} className={`${btn(menu === "color")} flex-col gap-0.5`} onClick={() => setMenu(menu === "color" ? null : "color")}>
+          <span className="text-[15px] font-semibold leading-none">A</span>
+          <span className="h-1 w-5 rounded-full" style={{ background: color }} />
+        </button>
+      </div>
+
+      <button type="button" aria-label="Bold" aria-pressed={on("bold")} className={`${btn(on("bold"))} font-bold`} onClick={() => toggle("bold")}>
+        B
+      </button>
+      <button type="button" aria-label="Italic" aria-pressed={on("italic")} className={`${btn(on("italic"))} font-serif italic`} onClick={() => toggle("italic")}>
+        I
+      </button>
+      <button type="button" aria-label="Underline" aria-pressed={on("underline")} className={`${btn(on("underline"))} underline underline-offset-2`} onClick={() => toggle("underline")}>
+        U
+      </button>
+      <button type="button" aria-label="Strikethrough" aria-pressed={on("strike")} className={`${btn(on("strike"))} line-through`} onClick={() => toggle("strike")}>
+        S
+      </button>
+      <button
+        type="button"
+        title={`Case: ${CASES[(caseNow + 1) % CASES.length].title}`}
+        aria-label="Change case"
+        className={btn(caseNow > 0)}
+        onClick={() => onStyle({ case: CASES[(caseNow + 1) % CASES.length].key })}
+      >
+        {CASES[caseNow < 0 ? 0 : caseNow].label}
+      </button>
+      {sep}
+
+      {/* Alignment */}
+      {ALIGNS.map((a) => (
+        <button key={a.key} type="button" aria-label={a.title} aria-pressed={alignNow === a.key && Boolean(look.align)} className={btn(look.align === a.key)} onClick={() => onStyle({ align: look.align === a.key ? undefined : a.key })}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+            <path d={a.d} />
+          </svg>
+        </button>
+      ))}
+
+      {/* List and link: for sentences */}
+      <button type="button" aria-label="Show as bullets" aria-pressed={listOn} disabled={!onList} className={btn(listOn)} onClick={onList}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+          <path d="M9 6h11M9 12h11M9 18h11" />
+          <circle cx="4.5" cy="6" r="1" fill="currentColor" />
+          <circle cx="4.5" cy="12" r="1" fill="currentColor" />
+          <circle cx="4.5" cy="18" r="1" fill="currentColor" />
+        </svg>
+      </button>
+      <div className="relative shrink-0">
+        <button
+          type="button"
+          aria-label={inLink() ? "Remove link" : "Add a link"}
+          title={words ? (inLink() ? "Remove link" : "Select words, then add a link") : "Links work in sentences"}
+          disabled={!words}
+          className={btn(menu === "link" || inLink())}
+          onClick={() => {
+            if (inLink()) {
+              document.execCommand("unlink");
+              tick((n) => n + 1);
+              return;
+            }
+            const target = el();
+            const r = selectionIn(target);
+            if (!r || !target) return;
+            savedRange.current = offsetsOf(target, r);
+            setLink("https://");
+            setMenu("link");
+          }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+            <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+          </svg>
+        </button>
+      </div>
+      <button type="button" aria-label="Delete" title={onDelete ? "Delete" : "This text can’t be deleted"} disabled={!onDelete} className={`${btn()} hover:text-[#c2410c]`} onClick={onDelete}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3" />
+        </svg>
+      </button>
+      <button type="button" aria-label="More" aria-expanded={menu === "more"} className={btn(menu === "more")} onClick={() => setMenu(menu === "more" ? null : "more")}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+
+      {/* Menus, opening under (or above) the bar */}
+      {menu && pos && (
+        <div
+          className="vera-format-menu fixed z-[46] w-72 rounded-2xl border border-line bg-white p-2 shadow-lift"
+          style={{
+            left: Math.min(pos.left, window.innerWidth - 300),
+            top: pos.below ? pos.top + pos.h + 8 : undefined,
+            bottom: pos.below ? undefined : window.innerHeight - pos.top + 8,
+          }}
+          onMouseDown={(e) => {
+            if (!(e.target as HTMLElement).closest("input")) keep(e);
+          }}
+        >
+          {menu === "font" && (
+            <div className="max-h-80 overflow-y-auto">
+              <style>{`@import url("https://fonts.googleapis.com/css2?${FONT_KEYS.map((k) => `family=${FONTS[k].google}`).join("&")}&display=swap");`}</style>
+              <button type="button" className={`${menuItem} ${!look.font ? "bg-surface" : ""}`} onClick={() => onStyle({ font: undefined })}>
+                Design font <span className="text-xs text-muted">· from the template</span>
+              </button>
+              {FONT_KEYS.map((k) => (
+                <button key={k} type="button" className={`${menuItem} text-[17px] ${look.font === k ? "bg-surface" : ""}`} style={{ fontFamily: FONTS[k].css }} onClick={() => onStyle({ font: k })}>
+                  {FONTS[k].label}
+                </button>
+              ))}
+            </div>
+          )}
+          {menu === "color" && (
+            <div className="p-1">
+              <p className="px-1 text-xs font-semibold uppercase tracking-wider text-muted">Your design</p>
+              <div className="mt-2 flex gap-2 px-1">
+                {[design.colors.fg, design.colors.muted, design.colors.accent, design.colors.frame].map((c, i) => (
+                  <button key={`${c}${i}`} type="button" aria-label={`Use ${c}`} className={`h-8 w-8 rounded-full ring-1 ring-black/10 ${color === c ? "ring-2 ring-foreground ring-offset-2" : ""}`} style={{ background: c }} onClick={() => onStyle({ color: c })} />
+                ))}
+              </div>
+              <p className="mt-3 px-1 text-xs font-semibold uppercase tracking-wider text-muted">More</p>
+              <div className="mt-2 grid grid-cols-6 gap-2 px-1">
+                {SWATCHES.map((c) => (
+                  <button key={c} type="button" aria-label={`Use ${c}`} className={`h-8 w-8 rounded-full ring-1 ring-black/10 ${color === c ? "ring-2 ring-foreground ring-offset-2" : ""}`} style={{ background: c }} onClick={() => onStyle({ color: c })} />
+                ))}
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-line px-1 pt-3">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="color" value={color} onChange={(e) => onStyle({ color: e.target.value })} className="h-8 w-10 cursor-pointer rounded border border-line bg-white" />
+                  Custom
+                </label>
+                <button type="button" className="rounded-lg px-2 py-1 text-sm text-muted hover:bg-surface hover:text-foreground" onClick={() => onStyle({ color: undefined })}>
+                  Reset
+                </button>
+              </div>
+              {!readable && <p className="mt-2 rounded-xl bg-accent-soft px-3 py-2 text-xs leading-relaxed">This colour is hard to read on your page’s background.</p>}
+            </div>
+          )}
+          {menu === "link" && (
+            <form
+              className="p-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const url = link.trim();
+                if (!/^(https?:\/\/|mailto:)\S+\.\S+/.test(url) && !/^mailto:\S+@\S+/.test(url)) return;
+                const target = el();
+                const at = savedRange.current;
+                if (target && at) {
+                  target.focus();
+                  const sel = window.getSelection();
+                  sel?.removeAllRanges();
+                  sel?.addRange(rangeAt(target, at.start, at.end));
+                  document.execCommand("createLink", false, url);
+                  target.blur(); // saves the sentence with its link
+                }
+                setMenu(null);
+              }}
+            >
+              <label htmlFor="vera-link" className="px-1 text-xs font-semibold uppercase tracking-wider text-muted">
+                Link the selected words
+              </label>
+              <input id="vera-link" autoFocus value={link} onChange={(e) => setLink(e.target.value)} className="mt-2 h-10 w-full rounded-xl border border-line px-3 text-[15px] outline-none focus:border-foreground" />
+              <div className="mt-2 flex justify-end gap-2">
+                <button type="button" className={btnGhost} onClick={() => setMenu(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className={btnSmallDark}>
+                  Add link
+                </button>
+              </div>
+            </form>
+          )}
+          {menu === "more" && (
+            <div className="space-y-1 p-1">
+              {(
+                [
+                  ["Line height", "leading", look.leading, 0.1, (v: number) => v.toFixed(1), 1.6, 0.9, 2.4],
+                  ["Letter spacing", "tracking", look.tracking, 0.01, (v: number) => `${v > 0 ? "+" : ""}${(v * 100).toFixed(0)}`, 0, -0.08, 0.2],
+                ] as const
+              ).map(([label, prop, value, step, show, start, min, max]) => (
+                <div key={prop} className="flex items-center justify-between rounded-xl px-2 py-1.5">
+                  <span className="text-sm">{label}</span>
+                  <div className="flex items-center rounded-xl border border-line">
+                    <button type="button" aria-label={`Less ${label.toLowerCase()}`} className={btn()} onClick={() => onStyle({ [prop]: Math.max(min, Number(((value ?? start) - step).toFixed(2))) })}>
+                      −
+                    </button>
+                    <span className="w-12 text-center text-sm tabular-nums">{value === undefined ? "Auto" : show(value)}</span>
+                    <button type="button" aria-label={`More ${label.toLowerCase()}`} className={btn()} onClick={() => onStyle({ [prop]: Math.min(max, Number(((value ?? start) + step).toFixed(2))) })}>
+                      +
+                    </button>
+                  </div>
+                </div>
+              ))}
+              <div className="my-1 border-t border-line" />
+              <button type="button" className={menuItem} disabled={!story.textStyles?.[key]} onClick={onReset}>
+                Reset to design <span className="block text-xs text-muted">Undo your styling of this text</span>
+              </button>
+              <button type="button" className={menuItem} disabled={!Object.keys(story.textStyles ?? {}).length} onClick={onResetAll}>
+                Reset all text styles <span className="block text-xs text-muted">Every text follows the template again</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const menuItem = `block w-full rounded-xl px-3 py-2 text-left text-[15px] transition hover:bg-surface disabled:opacity-40 ${focusRing}`;

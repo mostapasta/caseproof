@@ -1,5 +1,6 @@
 // Changes the designer makes on the case study page. Each one returns a new Story (nothing is changed in place),
 // so every step can be undone.
+import type { TextStyle } from "./textStyle";
 import type { TextPath } from "@/components/story/StoryPage";
 import type { Device, Layout, Section, Story, Visual } from "./story";
 
@@ -11,13 +12,13 @@ const mapSection = (s: Story, sectionId: string, fn: (x: Section) => Section): S
 const setAt = <T,>(list: T[], i: number, fn: (x: T) => T) => list.map((x, j) => (j === i ? fn(x) : x));
 
 /** Change one piece of text. An emptied sentence is removed. Changed sentences are marked as edited by the designer. */
-export function editText(s: Story, path: TextPath, value: string): Story {
+export function editText(s: Story, path: TextPath, value: string, rich?: string): Story {
   switch (path.at) {
     case "title":
       return value ? { ...s, title: value } : s;
     case "tagline":
       if (!value) return { ...s, tagline: null };
-      return { ...s, tagline: s.tagline ? { ...s.tagline, text: value, edited: true } : { id: id(), text: value, sources: [], edited: true } };
+      return { ...s, tagline: s.tagline ? { ...s.tagline, text: value, rich, edited: true } : { id: id(), text: value, rich, sources: [], edited: true } };
     case "meta":
       return {
         ...s,
@@ -31,7 +32,7 @@ export function editText(s: Story, path: TextPath, value: string): Story {
       return mapSection(s, path.section, (x) => ({
         ...x,
         lines: value
-          ? x.lines.map((l) => (l.id === path.line ? { ...l, text: value, edited: true } : l))
+          ? x.lines.map((l) => (l.id === path.line ? { ...l, text: value, rich, edited: true } : l))
           : x.lines.filter((l) => l.id !== path.line),
       }));
     case "metric":
@@ -125,4 +126,17 @@ export function setVisual(s: Story, section: string | "cover", patch: Partial<Vi
   const merge = (v?: Visual): Visual => ({ layout: "auto" as Layout, device: "auto" as Device, ...v, ...patch });
   if (section === "cover") return { ...s, coverVisual: merge(s.coverVisual) };
   return mapSection(s, section, (x) => ({ ...x, visual: merge(x.visual) }));
+}
+
+/** Change the style of one text (an empty change clears it) */
+export function setTextStyle(s: Story, key: string, patch: Partial<TextStyle> | null): Story {
+  const all = { ...(s.textStyles ?? {}) };
+  if (patch === null) delete all[key];
+  else {
+    const next = { ...(all[key] ?? {}), ...patch } as Record<string, unknown>;
+    for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+    if (Object.keys(next).length) all[key] = next as TextStyle;
+    else delete all[key];
+  }
+  return { ...s, textStyles: all };
 }

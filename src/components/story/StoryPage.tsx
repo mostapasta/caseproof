@@ -4,6 +4,7 @@ import type { Persona, Source } from "@/lib/analysis";
 import type { Device, Layout, Section, Story, Visual } from "@/lib/story";
 import type { Focus } from "@/lib/analysis";
 import { contrast, FONTS, fontsUrl, type Style } from "@/lib/style";
+import { canFormatWords, fontsInStyles, isSafeRich, listKey, pathKey, richFrom, styleCss, type TextStyle } from "@/lib/textStyle";
 import { GAP_OPTIONS } from "@/lib/topics";
 import { createContext, useContext, useEffect, useState } from "react";
 
@@ -30,7 +31,9 @@ export type TextPath =
 
 /** What the page can ask Vera to change, when it's being edited */
 export type StoryEditor = {
-  text: (path: TextPath, value: string) => void;
+  text: (path: TextPath, value: string, rich?: string) => void;
+  select?: (path: TextPath) => void; // clicking a text selects it for the format bar
+  selected?: string; // pathKey of the selected text
   addLine: (section: string) => void;
   remove: (path: TextPath) => void; // a metric, stage, competitor or persona
   section: (id: string, action: "up" | "down" | "hide" | "show" | "delete") => void;
@@ -40,8 +43,13 @@ export type StoryEditor = {
 };
 
 /** Text you can click and change. Enter (or clicking away) saves; Escape cancels; emptying a line removes it. */
+/** The styles of single texts, shared by every Editable on the page */
+const TextStyles = createContext<Record<string, TextStyle> | undefined>(undefined);
+
 function Editable({
   value,
+  rich,
+  path,
   onSave,
   editor,
   as: Tag = "span",
@@ -50,29 +58,46 @@ function Editable({
   placeholder,
 }: {
   value: string;
-  onSave?: (v: string) => void;
+  rich?: string; // the same text with formatted words (sentences only)
+  path?: TextPath;
+  onSave?: (v: string, rich?: string) => void;
   editor?: StoryEditor;
   as?: "span" | "h1" | "h2" | "h3" | "p" | "dd";
   className?: string;
   multiline?: boolean;
   placeholder?: string;
 }) {
-  if (!editor || !onSave) return <Tag className={className}>{value}</Tag>;
+  const styles = useContext(TextStyles);
+  const key = path ? pathKey(path) : undefined;
+  const look = key ? styles?.[key] : undefined;
+  const css = styleCss(look);
+  const html = isSafeRich(rich) ? rich : undefined;
+  const content = html ? { dangerouslySetInnerHTML: { __html: html } } : { children: value };
+  if (!editor || !onSave) return <Tag className={className} style={css} {...content} />;
+  const selected = Boolean(key && editor.selected === key);
   return (
     <Tag
-      key={value}
-      className={`${className ?? ""} vs-edit`}
+      key={`${value}|${html ?? ""}`}
+      className={`${className ?? ""} vs-edit${selected ? " vs-selected" : ""}${look ? " vs-styled" : ""}`}
+      style={css}
+      data-tkey={key}
       contentEditable
       suppressContentEditableWarning
       spellCheck
       data-placeholder={placeholder}
+      onFocus={() => path && editor.select?.(path)}
+      onMouseDown={() => path && editor.select?.(path)}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
-          e.currentTarget.textContent = value;
+          if (html) e.currentTarget.innerHTML = html;
+          else e.currentTarget.textContent = value;
           e.currentTarget.blur();
         } else if (e.key === "Enter" && (!multiline || !e.shiftKey)) {
           e.preventDefault();
           e.currentTarget.blur();
+        } else if ((e.metaKey || e.ctrlKey) && ["b", "i", "u"].includes(e.key.toLowerCase())) {
+          // ⌘B / ⌘I / ⌘U: words in sentences; whole texts are styled from the format bar
+          if (!path || !canFormatWords(path)) e.preventDefault();
         }
       }}
       onPaste={(e) => {
@@ -80,13 +105,16 @@ function Editable({
         e.preventDefault();
         document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
       }}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("a")) e.preventDefault(); // links open in Preview, not while editing
+      }}
       onBlur={(e) => {
         const next = (e.currentTarget.textContent ?? "").replace(/\s+/g, " ").trim();
-        if (next !== value.trim() || !next) onSave(next); // an empty new sentence is removed again
+        const nextRich = path && canFormatWords(path) ? richFrom(e.currentTarget) : undefined;
+        if (next !== value.trim() || !next || (nextRich ?? "") !== (html ?? "")) onSave(next, nextRich); // an empty new sentence is removed again
       }}
-    >
-      {value}
-    </Tag>
+      {...content}
+    />
   );
 }
 
@@ -131,10 +159,11 @@ export default function StoryPage({
       ["Tools", "tools", story.meta.tools.join(", ")],
     ] as const
   ).filter(([, , v]) => v || editor);
-  const t = (path: TextPath) => (editor ? (v: string) => editor.text(path, v) : undefined);
+  const t = (path: TextPath) => (editor ? (v: string, rich?: string) => editor.text(path, v, rich) : undefined);
 
   return (
     <PhoneFrame.Provider value={phoneFrame}>
+    <TextStyles.Provider value={story.textStyles}>
     <div
       className={[
         "vs",
@@ -153,7 +182,7 @@ export default function StoryPage({
         .join(" ")}
       style={vars(design)}
     >
-      <style>{`@import url("${fontsUrl(design)}");`}</style>
+      <style>{`@import url("${fontsUrl(design)}");${extraFonts(design, story.textStyles)}`}</style>
       <style>{CSS}</style>
 
       {/* Hero */}
@@ -163,10 +192,10 @@ export default function StoryPage({
             <span>Case study</span>
             <span>{story.meta.timeline}</span>
           </div>
-          <Editable as="h1" className="vs-title" value={story.title} onSave={t({ at: "title" })} editor={editor} />
+          <Editable as="h1" className="vs-title" value={story.title} path={{ at: "title" }} onSave={t({ at: "title" })} editor={editor} />
           {(story.tagline || editor) && (
             <p className="vs-tagline">
-              <Editable value={story.tagline?.text ?? ""} onSave={t({ at: "tagline" })} editor={editor} multiline placeholder="One line about the project" />
+              <Editable value={story.tagline?.text ?? ""} rich={story.tagline?.rich} path={{ at: "tagline" }} onSave={t({ at: "tagline" })} editor={editor} multiline placeholder="One line about the project" />
               {story.tagline && showSources && <Chips sources={story.tagline.sources} edited={story.tagline.edited} />}
             </p>
           )}
@@ -175,7 +204,7 @@ export default function StoryPage({
               {meta.map(([k, key, v]) => (
                 <div key={k}>
                   <dt>{k}</dt>
-                  <Editable as="dd" value={v} onSave={t({ at: "meta", key })} editor={editor} placeholder={`Add ${k.toLowerCase()}`} />
+                  <Editable as="dd" value={v} path={{ at: "meta", key }} onSave={t({ at: "meta", key })} editor={editor} placeholder={`Add ${k.toLowerCase()}`} />
                 </div>
               ))}
             </dl>
@@ -216,16 +245,16 @@ export default function StoryPage({
                     {pad(numbered.get(s.id) ?? 0)}
                     <span>/{pad(total)}</span>{" "}
                   </span>
-                  <Editable value={s.label} onSave={t({ at: "label", section: s.id })} editor={editor} />
+                  <Editable value={s.label} path={{ at: "label", section: s.id }} onSave={t({ at: "label", section: s.id })} editor={editor} />
                 </p>
                 <div>
-                  <Editable as="h2" value={s.headline || s.label} onSave={t({ at: "headline", section: s.id })} editor={editor} multiline />
+                  <Editable as="h2" value={s.headline || s.label} path={{ at: "headline", section: s.id }} onSave={t({ at: "headline", section: s.id })} editor={editor} multiline />
                   {(s.lines.length > 0 || editor) && (
-                    <p className={s.topic === "problem" && !s.custom ? "vs-statement" : "vs-body"}>
+                    <p className={`${s.topic === "problem" && !s.custom ? "vs-statement" : "vs-body"}${story.textStyles?.[listKey(s.id)]?.list ? " vs-list" : ""}`}>
                       {s.lines.map((l, i) => (
                         <span key={l.id}>
                           {i > 0 && " "}
-                          <Editable value={l.text} onSave={t({ at: "line", section: s.id, line: l.id })} editor={editor} multiline />
+                          <Editable value={l.text} rich={l.rich} path={{ at: "line", section: s.id, line: l.id }} onSave={t({ at: "line", section: s.id, line: l.id })} editor={editor} multiline />
                           {showSources && <Chips sources={l.sources} edited={l.edited} />}
                         </span>
                       ))}
@@ -244,9 +273,9 @@ export default function StoryPage({
                   {s.metrics.map((m, i) => (
                     <div key={i} className="vs-metric vs-item">
                       {editor && <Remove onClick={() => editor.remove({ at: "metric", section: s.id, index: i, field: "value" })} label="Remove this number" />}
-                      <MetricValue value={m.value} reserve={s.metrics.some((x) => splitRange(x.value))} save={t({ at: "metric", section: s.id, index: i, field: "value" })} editor={editor} />
+                      <MetricValue value={m.value} reserve={s.metrics.some((x) => splitRange(x.value))} path={{ at: "metric", section: s.id, index: i, field: "value" }} save={t({ at: "metric", section: s.id, index: i, field: "value" })} editor={editor} />
                       <p className="vs-mlabel">
-                        <Editable value={m.label} onSave={t({ at: "metric", section: s.id, index: i, field: "label" })} editor={editor} multiline />
+                        <Editable value={m.label} path={{ at: "metric", section: s.id, index: i, field: "label" }} onSave={t({ at: "metric", section: s.id, index: i, field: "label" })} editor={editor} multiline />
                         {showSources && <Chips sources={m.sources} />}
                       </p>
                     </div>
@@ -268,9 +297,9 @@ export default function StoryPage({
                     <li key={i} className="vs-item" style={{ gridColumn: `span ${span(i, all.length)}` }}>
                       {editor && <Remove onClick={() => editor.remove({ at: "stage", section: s.id, index: i, field: "name" })} label="Remove this stage" />}
                       <span className="vs-fn">{pad(i + 1)}</span>
-                      <Editable as="h3" value={st.name} onSave={t({ at: "stage", section: s.id, index: i, field: "name" })} editor={editor} />
+                      <Editable as="h3" value={st.name} path={{ at: "stage", section: s.id, index: i, field: "name" }} onSave={t({ at: "stage", section: s.id, index: i, field: "name" })} editor={editor} />
                       <p>
-                        <Editable value={st.what} onSave={t({ at: "stage", section: s.id, index: i, field: "what" })} editor={editor} multiline />
+                        <Editable value={st.what} path={{ at: "stage", section: s.id, index: i, field: "what" }} onSave={t({ at: "stage", section: s.id, index: i, field: "what" })} editor={editor} multiline />
                         {showSources && <Chips sources={st.sources} />}
                       </p>
                     </li>
@@ -283,9 +312,9 @@ export default function StoryPage({
                   {s.competitors.map((c, i) => (
                     <li key={i} className="vs-item">
                       {editor && <Remove onClick={() => editor.remove({ at: "competitor", section: s.id, index: i, field: "name" })} label="Remove this competitor" />}
-                      <Editable className="vs-cname" value={c.name} onSave={t({ at: "competitor", section: s.id, index: i, field: "name" })} editor={editor} />
+                      <Editable className="vs-cname" value={c.name} path={{ at: "competitor", section: s.id, index: i, field: "name" }} onSave={t({ at: "competitor", section: s.id, index: i, field: "name" })} editor={editor} />
                       <span className="vs-cnote">
-                        <Editable value={c.note} onSave={t({ at: "competitor", section: s.id, index: i, field: "note" })} editor={editor} multiline />
+                        <Editable value={c.note} path={{ at: "competitor", section: s.id, index: i, field: "note" }} onSave={t({ at: "competitor", section: s.id, index: i, field: "note" })} editor={editor} multiline />
                         {showSources && <Chips sources={c.sources} />}
                       </span>
                     </li>
@@ -314,6 +343,7 @@ export default function StoryPage({
         </div>
       </footer>
     </div>
+    </TextStyles.Provider>
     </PhoneFrame.Provider>
   );
 }
@@ -360,16 +390,16 @@ function PersonaCard({
           {initials(p.name)}
         </span>
         <div>
-          <Editable as="h3" value={p.name} onSave={t("name")} editor={editor} />
-          {(p.label || editor) && <Editable as="p" className="vs-plabel" value={p.label} onSave={t("label")} editor={editor} placeholder="Add a label" />}
+          <Editable as="h3" value={p.name} path={{ at: "persona", section, index, field: "name" }} onSave={t("name")} editor={editor} />
+          {(p.label || editor) && <Editable as="p" className="vs-plabel" value={p.label} path={{ at: "persona", section, index, field: "label" }} onSave={t("label")} editor={editor} placeholder="Add a label" />}
         </div>
       </div>
       {(p.quote || editor) && (
         <blockquote>
-          <Editable value={p.quote.replace(/^[“"]|[”"]$/g, "")} onSave={t("quote")} editor={editor} multiline placeholder="Add their quote" />
+          <Editable value={p.quote.replace(/^[“"]|[”"]$/g, "")} path={{ at: "persona", section, index, field: "quote" }} onSave={t("quote")} editor={editor} multiline placeholder="Add their quote" />
         </blockquote>
       )}
-      {(p.about || editor) && <Editable as="p" className="vs-about" value={p.about} onSave={t("about")} editor={editor} multiline placeholder="Add a short description" />}
+      {(p.about || editor) && <Editable as="p" className="vs-about" value={p.about} path={{ at: "persona", section, index, field: "about" }} onSave={t("about")} editor={editor} multiline placeholder="Add a short description" />}
       {(p.goals.length > 0 || p.frustrations.length > 0) && (
         <div className="vs-pcols">
           {p.goals.length > 0 && (
@@ -765,7 +795,7 @@ export function splitRange(value: string) {
   const m = value.match(RANGE);
   return m ? { from: m[1], to: m[2] } : null;
 }
-function MetricValue({ value, save, editor, reserve }: { value: string; save?: (text: string) => void; editor?: StoryEditor; reserve?: boolean }) {
+function MetricValue({ value, save, editor, reserve, path }: { value: string; save?: (text: string) => void; editor?: StoryEditor; reserve?: boolean; path?: TextPath }) {
   const range = splitRange(value);
   if (!range)
     return (
@@ -775,7 +805,7 @@ function MetricValue({ value, save, editor, reserve }: { value: string; save?: (
             <span className="vs-up">↗</span>
           </p>
         )}
-        <Editable as="p" className={`vs-value${value.length > 6 ? " vs-long" : ""}`} value={value} onSave={save} editor={editor} />
+        <Editable as="p" className={`vs-value${value.length > 6 ? " vs-long" : ""}`} value={value} path={path} onSave={save} editor={editor} />
       </div>
     );
   const n = (v: string) => parseFloat(v.replace(/[^\d.,-]/g, "").replace(",", "."));
@@ -784,11 +814,17 @@ function MetricValue({ value, save, editor, reserve }: { value: string; save?: (
     <div>
       <p className="vs-from">
         <span aria-hidden className="vs-up">{down ? "↘" : "↗"}</span> from{" "}
-        <Editable value={range.from} onSave={save && ((t) => save(t.trim() ? `${t.trim()} to ${range.to}` : range.to))} editor={editor} />
+        <Editable value={range.from} path={path} onSave={save && ((t) => save(t.trim() ? `${t.trim()} to ${range.to}` : range.to))} editor={editor} />
       </p>
-      <Editable as="p" className={`vs-value${range.to.length > 6 ? " vs-long" : ""}`} value={range.to} onSave={save && ((t) => save(t.trim() ? `${range.from} to ${t.trim()}` : range.from))} editor={editor} />
+      <Editable as="p" className={`vs-value${range.to.length > 6 ? " vs-long" : ""}`} value={range.to} path={path} onSave={save && ((t) => save(t.trim() ? `${range.from} to ${t.trim()}` : range.from))} editor={editor} />
     </div>
   );
+}
+
+/** Fonts picked for single texts that the design itself doesn't load */
+function extraFonts(design: Style, styles: Record<string, TextStyle> | undefined) {
+  const extra = fontsInStyles(styles).filter((f) => f !== design.display && f !== design.body && f !== "inter");
+  return extra.length ? `@import url("https://fonts.googleapis.com/css2?${extra.map((k) => `family=${FONTS[k].google}`).join("&")}&display=swap");` : "";
 }
 
 function vars(d: Style): React.CSSProperties {
@@ -1054,6 +1090,19 @@ const CSS = `
 .vs-h-split .vs-cover .vs-phones.vs-n2 .vs-phone:nth-child(1) { transform: translateY(-3%) rotate(-4deg); }
 .vs-h-split .vs-cover .vs-phones.vs-n2 .vs-phone:nth-child(2) { transform: translateY(5%) rotate(4deg); z-index: 1; }
 @media (max-width: 900px) { .vs-h-split .vs-hero { grid-template-columns: 1fr; } }
+
+/* While a text is selected, the format bar takes over: section tools step aside */
+.vs-sec:has(.vs-selected) .vs-tools { opacity: 0 !important; pointer-events: none; }
+/* Single texts styled by the designer, and the selected one */
+.vs-edit.vs-selected { outline: 2px solid #e5603b !important; outline-offset: 4px; border-radius: 4px; background: transparent; }
+.vs-editing .vs-styled { position: relative; }
+.vs-editing .vs-styled::after { content: ""; position: absolute; top: -3px; right: -9px; width: 6px; height: 6px; border-radius: 99px; background: #e5603b; opacity: .7; pointer-events: none; }
+.vs a { color: inherit; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+/* A section's sentences as bullets */
+.vs-list > span { display: list-item; list-style: disc; margin-left: 1.15em; padding-left: .2em; }
+.vs-list > span::marker { color: var(--accent); }
+.vs-list > span + span { margin-top: .5em; }
+.vs-list .vs-addline { display: block; }
 
 .vs-foot { padding: 40px 0 56px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .vs-foot .vs-wrap { display: flex; justify-content: space-between; }
