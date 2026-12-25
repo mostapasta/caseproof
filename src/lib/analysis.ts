@@ -16,6 +16,9 @@ export type ReadableItem = {
   url?: string;
 };
 
+/** A part of a screen: x, y, width and height as 0–1 of the screen, with a short name */
+export type Focus = { x: number; y: number; w: number; h: number; label: string };
+
 export type FactTopic = TopicKey | "role" | "team" | "tools" | "timeline" | "metric";
 export const FACT_TOPICS: FactTopic[] = [...TOPIC_KEYS, "role", "team", "tools", "timeline", "metric"];
 
@@ -34,7 +37,11 @@ export type ItemNotes = {
   summary: string; // what this item is, in one sentence
   kind: "screen" | "document" | "slides" | "web page" | "notes" | "chart" | "photo" | "other";
   facts: ItemFact[];
-  screen: { shows: string; platform: "phone" | "tablet" | "desktop" | "web" | "none" };
+  screen: {
+    shows: string;
+    platform: "phone" | "tablet" | "desktop" | "web" | "none";
+    focus?: Focus; // the most important part of the screen, for zoomed details
+  };
   error?: string; // when the item couldn't be read
 };
 

@@ -1,7 +1,7 @@
 // Changes the designer makes on the case study page. Each one returns a new Story (nothing is changed in place),
 // so every step can be undone.
 import type { TextPath } from "@/components/story/StoryPage";
-import type { Section, Story } from "./story";
+import type { Device, Layout, Section, Story, Visual } from "./story";
 
 const id = () => Math.random().toString(36).slice(2, 10);
 const mapSection = (s: Story, sectionId: string, fn: (x: Section) => Section): Story => ({
@@ -118,4 +118,11 @@ export function setScreen(s: Story, target: { section: string | "cover"; alias: 
   };
   if (target.section === "cover") return { ...s, cover: swap(s.cover).slice(0, 3) };
   return mapSection(s, target.section, (x) => ({ ...x, screens: swap(x.screens) }));
+}
+
+/** Change how a section's screens (or the top of the page) are shown */
+export function setVisual(s: Story, section: string | "cover", patch: Partial<Visual>): Story {
+  const merge = (v?: Visual): Visual => ({ layout: "auto" as Layout, device: "auto" as Device, ...v, ...patch });
+  if (section === "cover") return { ...s, coverVisual: merge(s.coverVisual) };
+  return mapSection(s, section, (x) => ({ ...x, visual: merge(x.visual) }));
 }

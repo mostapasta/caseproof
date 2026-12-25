@@ -21,7 +21,8 @@ Facts:
 - Up to 40 facts. The most useful ones first.
 
 Screen:
-- If the item is a screenshot of a design, say in one sentence what the screen shows ("The milestone checklist, with three steps done") and its platform. Otherwise shows is "" and platform "none".`;
+- If the item is a screenshot of a design, say in one sentence what the screen shows ("The milestone checklist, with three steps done") and its platform. Otherwise shows is "" and platform "none".
+- focus: for a screenshot, the one part of the screen that best shows the design idea (a card, a key button, a chart), as x, y, w, h fractions of the screen (0 to 1; w and h at least 0.2), with a label of max 5 words ("Milestone progress card"). For anything else: x 0, y 0, w 1, h 1, label "".`;
 
 const SCHEMA = {
   type: "object",
@@ -47,8 +48,14 @@ const SCHEMA = {
       properties: {
         shows: { type: "string" },
         platform: { type: "string", enum: ["phone", "tablet", "desktop", "web", "none"] },
+        focus: {
+          type: "object",
+          properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" }, label: { type: "string" } },
+          required: ["x", "y", "w", "h", "label"],
+          additionalProperties: false,
+        },
       },
-      required: ["shows", "platform"],
+      required: ["shows", "platform", "focus"],
       additionalProperties: false,
     },
   },
@@ -99,6 +106,17 @@ Read it and return the summary, the facts, and the screen.`,
     summary: raw.summary,
     kind: raw.kind,
     facts: raw.facts.filter((f) => f.text.trim()),
-    screen: raw.screen,
+    screen: { ...raw.screen, focus: tidyFocus(raw.screen.focus) },
   };
+}
+
+/** Keep a focus box inside the screen and big enough to read */
+function tidyFocus(f?: { x: number; y: number; w: number; h: number; label: string }) {
+  if (!f || !f.label) return undefined;
+  const w = Math.min(1, Math.max(0.2, f.w || 0));
+  const h = Math.min(1, Math.max(0.15, f.h || 0));
+  const x = Math.min(1 - w, Math.max(0, f.x || 0));
+  const y = Math.min(1 - h, Math.max(0, f.y || 0));
+  if (w > 0.95 && h > 0.95) return undefined; // the whole screen isn't a detail
+  return { x, y, w, h, label: f.label.trim() };
 }

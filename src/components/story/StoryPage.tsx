@@ -1,12 +1,13 @@
 // Draws a Story as a finished, editorial case study page.
 // The same component renders inside Vera (with sources and gaps) and, later, the exported web page (without them).
 import type { Persona, Source } from "@/lib/analysis";
-import type { Section, Story } from "@/lib/story";
+import type { Device, Layout, Section, Story, Visual } from "@/lib/story";
+import type { Focus } from "@/lib/analysis";
 import type { Theme } from "@/lib/themes";
 import { GAP_OPTIONS } from "@/lib/topics";
 import { useEffect, useState } from "react";
 
-export type Picture = { src: string; width: number; height: number; name: string };
+export type Picture = { src: string; width: number; height: number; name: string; focus?: Focus };
 
 /** Where an edited piece of text lives in the story */
 export type TextPath =
@@ -82,10 +83,7 @@ function Editable({
     </Tag>
   );
 }
-type Frame = "phone" | "browser" | "card";
 
-const frameOf = (p: Picture): Frame =>
-  p.height / p.width >= 1.6 ? "phone" : p.width / p.height >= 1.25 ? "browser" : "card";
 const pad = (n: number) => String(n).padStart(2, "0");
 const initials = (name: string) =>
   name
@@ -161,6 +159,7 @@ export default function StoryPage({
             <Stage
               pictures={story.cover.map((a) => ({ alias: a, picture: pictures.get(a) }))}
               hero
+              visual={story.coverVisual}
               onPick={editor ? (alias, rect) => editor.picture({ section: "cover", alias }, rect) : undefined}
             />
           </div>
@@ -268,6 +267,8 @@ export default function StoryPage({
               {(s.screens.length > 0) && (
                 <Stage
                   pictures={s.screens.map((a) => ({ alias: a, picture: pictures.get(a) }))}
+                  visual={s.visual}
+                  topic={s.topic}
                   onPick={editor ? (alias, rect) => editor.picture({ section: s.id, alias }, rect) : undefined}
                 />
               )}
@@ -364,69 +365,212 @@ function PersonaCard({
   );
 }
 
-/** Screens on a soft stage: phones side by side (the middle one raised), windows and cards on their own. */
+/* ---------- Screens: devices and compositions ---------- */
+
+type Item = { alias: string; picture: Picture };
+const FALLBACK_FOCUS: Focus = { x: 0.05, y: 0.2, w: 0.9, h: 0.3, label: "" }; // when Vera hasn't picked a detail
+
+/** Which layout to use: the designer's or Vera's choice, or a sensible one for this many screens */
+export function layoutFor(visual: Visual | undefined, count: number, topic?: string, hero?: boolean): Exclude<Layout, "auto"> {
+  const want = visual?.layout ?? "auto";
+  if (want !== "auto") {
+    if (want === "compare" && count < 2) return "single";
+    if ((want === "trio" || want === "flow" || want === "grid") && count < 2) return count === 1 ? "single" : "trio";
+    return want;
+  }
+  if (hero) return count === 1 ? "single" : count >= 4 ? "grid" : "trio";
+  if (count === 1) return topic === "decisions" || topic === "testing" ? "detail" : "single";
+  if (count === 2) return topic === "decisions" ? "compare" : "flow";
+  if (topic === "process" && count <= 4) return "flow";
+  return count === 3 ? "trio" : "grid";
+}
+
+/** Which device frame fits a screen: by its shape, unless the designer chose one */
+export function deviceFor(p: Picture, chosen: Device | undefined, big: boolean): Exclude<Device, "auto"> {
+  if (chosen && chosen !== "auto") return chosen;
+  const r = p.height / p.width;
+  if (r >= 1.6) return "phone";
+  if (r >= 1.15) return "tablet";
+  if (r >= 0.8) return "plain";
+  return big ? "laptop" : "browser";
+}
+
+function Frame({ item, device, onPick }: { item: Item; device: Exclude<Device, "auto">; onPick?: (alias: string, rect: DOMRect) => void }) {
+  const p = item.picture;
+  const pick = onPick
+    ? {
+        role: "button",
+        tabIndex: 0,
+        title: "Change this screen",
+        onClick: (e: React.MouseEvent<HTMLElement>) => onPick(item.alias, e.currentTarget.getBoundingClientRect()),
+        onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onPick(item.alias, e.currentTarget.getBoundingClientRect());
+          }
+        },
+      }
+    : {};
+  // eslint-disable-next-line @next/next/no-img-element
+  const img = <img src={p.src} alt={p.name} width={p.width} height={p.height} />;
+  const cls = `vs-dev vs-${device}${onPick ? " vs-pickable" : ""}`;
+  if (device === "phone")
+    return (
+      <div className={cls} {...pick}>
+        <span className="vs-island" />
+        {img}
+      </div>
+    );
+  if (device === "tablet")
+    return (
+      <div className={cls} {...pick}>
+        <span className="vs-cam" />
+        {img}
+      </div>
+    );
+  if (device === "laptop")
+    return (
+      <div className={cls} {...pick}>
+        <div className="vs-lid">{img}</div>
+        <div className="vs-base" />
+      </div>
+    );
+  if (device === "browser")
+    return (
+      <div className={cls} {...pick}>
+        <div className="vs-bar">
+          <i />
+          <i />
+          <i />
+        </div>
+        {img}
+      </div>
+    );
+  return (
+    <div className={cls} {...pick}>
+      {img}
+    </div>
+  );
+}
+
+/** A part of a screen, enlarged on its own card */
+function Zoom({ picture: p }: { picture: Picture }) {
+  const f = p.focus ?? FALLBACK_FOCUS;
+  const ratio = (f.w * p.width) / (f.h * p.height);
+  return (
+    <figure className="vs-zoom">
+      <div
+        className="vs-zoomimg"
+        role="img"
+        aria-label={f.label || `Detail of ${p.name}`}
+        style={{
+          aspectRatio: `${Math.max(0.6, Math.min(3, ratio))}`,
+          backgroundImage: `url("${p.src}")`,
+          backgroundSize: `${100 / f.w}% auto`,
+          backgroundPosition: `${f.w >= 1 ? 0 : (f.x / (1 - f.w)) * 100}% ${f.h >= 1 ? 0 : (f.y / (1 - f.h)) * 100}%`,
+        }}
+      />
+      {f.label && <figcaption>{f.label}</figcaption>}
+    </figure>
+  );
+}
+
+/** Screens on a soft stage, arranged the way that tells the section best */
 function Stage({
   pictures: list,
   hero,
+  visual,
+  topic,
   onPick,
 }: {
   pictures: { alias: string; picture?: Picture }[];
   hero?: boolean;
+  visual?: Visual;
+  topic?: string;
   onPick?: (alias: string | null, rect: DOMRect) => void; // editing: click a screen to change it, or add one
 }) {
-  const items = list.filter((x): x is { alias: string; picture: Picture } => Boolean(x.picture));
+  const items = list.filter((x): x is Item => Boolean(x.picture));
   if (!items.length && !onPick) return null;
-  const phones = items.filter((x) => frameOf(x.picture) === "phone");
-  const others = items.filter((x) => frameOf(x.picture) !== "phone");
-  const pick = (alias: string | null) =>
-    onPick
-      ? {
-          role: "button",
-          tabIndex: 0,
-          title: alias ? "Change this screen" : "Add a screen",
-          onClick: (e: React.MouseEvent<HTMLElement>) => onPick(alias, e.currentTarget.getBoundingClientRect()),
-          onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              onPick(alias, e.currentTarget.getBoundingClientRect());
-            }
-          },
-        }
-      : {};
-  return (
-    <div className={`vs-figs${hero ? " vs-cover" : ""}`}>
-      {phones.length > 0 && (
-        <div className={`vs-stage vs-phones vs-n${Math.min(phones.length, 3)}`}>
-          {phones.slice(0, 3).map(({ alias, picture: p }) => (
-            <div key={alias} className={`vs-phone${onPick ? " vs-pickable" : ""}`} {...pick(alias)}>
-              <span className="vs-island" />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.src} alt={p.name} width={p.width} height={p.height} />
-            </div>
+  const layout = layoutFor(visual, items.length, topic, hero);
+  const big = layout === "single" || layout === "detail" || Boolean(hero && items.length === 1);
+  const dev = (it: Item, isBig = big) => deviceFor(it.picture, visual?.device, isBig);
+  const pick = onPick ? (alias: string, rect: DOMRect) => onPick(alias, rect) : undefined;
+  const wide = items.some((it) => ["laptop", "browser", "plain"].includes(dev(it, false)));
+
+  let body: React.ReactNode = null;
+  if (items.length) {
+    if (layout === "single") {
+      const d = dev(items[0], true);
+      body = (
+        <div className={`vs-stage vs-single vs-on-${d}`}>
+          <div className="vs-tilt">
+            <Frame item={items[0]} device={d} onPick={pick} />
+          </div>
+        </div>
+      );
+    } else if (layout === "detail") {
+      const d = dev(items[0], true);
+      body = (
+        <div className={`vs-stage vs-detail vs-on-${d}`}>
+          <Frame item={items[0]} device={d} onPick={pick} />
+          <Zoom picture={items[0].picture} />
+        </div>
+      );
+    } else if (layout === "compare") {
+      const labels = visual?.labels ?? ["Before", "After"];
+      body = (
+        <div className={`vs-stage vs-compare${wide ? " vs-wide" : ""}`}>
+          {items.slice(0, 2).map((it, i) => (
+            <figure key={it.alias}>
+              <figcaption className={i === 1 ? "vs-after" : ""}>{labels[i]}</figcaption>
+              <Frame item={it} device={dev(it, false)} onPick={pick} />
+            </figure>
           ))}
         </div>
-      )}
-      {others.map(({ alias, picture: p }) => (
-        <div key={alias} className="vs-stage">
-          {frameOf(p) === "browser" ? (
-            <div className={`vs-browser${onPick ? " vs-pickable" : ""}`} {...pick(alias)}>
-              <div className="vs-bar">
-                <i />
-                <i />
-                <i />
-              </div>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.src} alt={p.name} width={p.width} height={p.height} />
-            </div>
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className={`vs-card${onPick ? " vs-pickable" : ""}`} src={p.src} alt={p.name} width={p.width} height={p.height} {...pick(alias)} />
-          )}
+      );
+    } else if (layout === "flow" && !wide) {
+      body = (
+        <div className="vs-stage vs-flow">
+          {items.slice(0, 4).flatMap((it, i) => [
+            i > 0 ? (
+              <span key={`a${i}`} className="vs-arrow" aria-hidden>
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </span>
+            ) : null,
+            <figure key={it.alias} className="vs-step">
+              <Frame item={it} device={dev(it, false)} onPick={pick} />
+              <figcaption>{String(i + 1).padStart(2, "0")}</figcaption>
+            </figure>,
+          ])}
         </div>
-      ))}
+      );
+    } else if (layout === "trio" && !wide) {
+      body = (
+        <div className={`vs-stage vs-phones vs-n${Math.min(items.length, 3)}`}>
+          {items.slice(0, 3).map((it) => (
+            <Frame key={it.alias} item={it} device={dev(it, false)} onPick={pick} />
+          ))}
+        </div>
+      );
+    } else {
+      body = (
+        <div className={`vs-stage vs-grid${wide ? " vs-wide" : ""}`}>
+          {items.map((it) => (
+            <Frame key={it.alias} item={it} device={dev(it, false)} onPick={pick} />
+          ))}
+        </div>
+      );
+    }
+  }
+
+  return (
+    <div className={`vs-figs${hero ? " vs-cover" : ""}`}>
+      {body}
       {onPick && (
         <button type="button" className="vs-addscreen" onClick={(e) => onPick(null, e.currentTarget.getBoundingClientRect())}>
-          + Add a screen{hero ? " to the top" : ""}
+          {items.length ? "Screens & layout" : `+ Add a screen${hero ? " to the top" : ""}`}
         </button>
       )}
     </div>
@@ -666,19 +810,62 @@ const CSS = `
 .vs-stage { display: flex; justify-content: center; align-items: center; gap: clamp(16px, 3.5vw, 44px); padding: clamp(28px, 6vw, 80px); border-radius: clamp(22px, 3vw, 36px); background: linear-gradient(160deg, var(--s0), var(--s1)); overflow: hidden; }
 .vs-cover .vs-stage { padding-top: clamp(40px, 7vw, 96px); padding-bottom: clamp(40px, 7vw, 96px); }
 .vs-stage img { display: block; width: 100%; height: auto; }
-.vs-phone { position: relative; width: min(290px, 30%); min-width: 130px; padding: 9px; border-radius: 46px; background: var(--frame); box-shadow: 0 40px 80px -30px rgba(20, 16, 10, .45); }
+.vs figure { margin: 0; }
+
+/* Devices */
+.vs-dev { position: relative; box-shadow: 0 40px 80px -30px rgba(20, 16, 10, .45); }
+.vs-phone { width: min(290px, 30%); min-width: 120px; padding: 9px; border-radius: 46px; background: var(--frame); }
 .vs-phone img { border-radius: 38px; }
 .vs-island { position: absolute; top: 19px; left: 50%; width: 28%; height: 22px; margin-left: -14%; border-radius: 99px; background: var(--frame); z-index: 1; }
-.vs-phones.vs-n1 .vs-phone { width: min(320px, 58%); }
+.vs-tablet { width: min(520px, 60%); padding: 14px; border-radius: 34px; background: var(--frame); }
+.vs-tablet img { border-radius: 20px; }
+.vs-cam { position: absolute; top: 5px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 99px; background: #444; }
+.vs-laptop { width: min(900px, 100%); box-shadow: none; }
+.vs-lid { padding: 2.2% 2.2% 3%; border-radius: 18px 18px 0 0; background: var(--frame); box-shadow: 0 40px 80px -36px rgba(20, 16, 10, .45); }
+.vs-lid img { border-radius: 4px; }
+.vs-base { position: relative; height: clamp(10px, 1.6vw, 18px); margin: 0 -7%; border-radius: 2px 2px 16px 16px; background: linear-gradient(#e7e5e0, #b9b6af); box-shadow: 0 24px 40px -18px rgba(20, 16, 10, .45); }
+.vs-base::before { content: ""; position: absolute; top: 0; left: 50%; width: 16%; height: 45%; margin-left: -8%; border-radius: 0 0 10px 10px; background: #cfccc5; }
+.vs-browser { width: 100%; max-width: 1000px; overflow: hidden; border-radius: 14px; background: #fff; }
+.vs-bar { display: flex; gap: 7px; padding: 12px 16px; background: #f1f1ef; }
+.vs-bar i { width: 11px; height: 11px; border-radius: 99px; background: #d6d6d2; }
+.vs-plain { width: 100%; max-width: 760px; overflow: hidden; border-radius: 18px; }
+
+/* Compositions */
+.vs-single .vs-tilt { display: flex; justify-content: center; width: 100%; perspective: 1600px; }
+.vs-single.vs-on-phone .vs-phone { width: min(320px, 58%); transform: rotateY(-14deg) rotateX(6deg) rotateZ(2deg); }
+.vs-single.vs-on-tablet .vs-tablet { width: min(620px, 80%); transform: rotateY(-10deg) rotateX(5deg); }
 .vs-phones.vs-n3 .vs-phone:nth-child(1) { transform: translateY(8%) rotate(-4deg); }
 .vs-phones.vs-n3 .vs-phone:nth-child(2) { transform: translateY(-4%); z-index: 1; }
 .vs-phones.vs-n3 .vs-phone:nth-child(3) { transform: translateY(8%) rotate(4deg); }
 .vs-phones.vs-n2 .vs-phone:nth-child(1) { transform: translateY(-4%); }
 .vs-phones.vs-n2 .vs-phone:nth-child(2) { transform: translateY(6%); }
-.vs-browser { width: 100%; max-width: 1000px; overflow: hidden; border-radius: 14px; background: #fff; box-shadow: 0 40px 80px -36px rgba(20, 16, 10, .4); }
-.vs-bar { display: flex; gap: 7px; padding: 12px 16px; background: #f1f1ef; }
-.vs-bar i { width: 11px; height: 11px; border-radius: 99px; background: #d6d6d2; }
-.vs-card { max-width: 860px; border-radius: 18px; box-shadow: 0 40px 80px -36px rgba(20, 16, 10, .4); }
+.vs-flow { align-items: flex-start; gap: 0; }
+.vs-step { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; gap: 14px; min-width: 0; max-width: 260px; }
+.vs-step .vs-dev { width: 100%; min-width: 0; }
+.vs-step .vs-phone { padding: 6px; border-radius: 32px; }
+.vs-step .vs-phone img { border-radius: 27px; }
+.vs-step .vs-island { top: 13px; height: 14px; }
+.vs-step figcaption { font-size: 13px; letter-spacing: .1em; color: var(--muted); }
+.vs-arrow { display: flex; flex: none; align-self: center; padding: 0 clamp(6px, 1.2vw, 16px) 30px; color: var(--muted); }
+.vs-compare { align-items: flex-start; gap: clamp(20px, 5vw, 72px); }
+.vs-compare figure { display: flex; flex-direction: column; align-items: center; gap: 16px; width: min(300px, 42%); }
+.vs-compare .vs-dev { width: 100%; min-width: 0; }
+.vs-compare.vs-wide { flex-direction: column; align-items: center; }
+.vs-compare.vs-wide figure { width: 100%; max-width: 900px; }
+.vs-compare figcaption { padding: 4px 12px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 8%, transparent); font-size: 13px; font-weight: 600; letter-spacing: .04em; }
+.vs-compare figcaption.vs-after { background: var(--fg); color: var(--bg); }
+.vs-detail { position: relative; justify-content: center; gap: clamp(20px, 4vw, 56px); }
+.vs-detail .vs-phone { width: min(280px, 36%); }
+.vs-detail .vs-tablet, .vs-detail .vs-laptop, .vs-detail .vs-browser, .vs-detail .vs-plain { width: 56%; }
+.vs-zoom { width: min(420px, 44%); }
+.vs-zoomimg { width: 100%; border-radius: 22px; background-color: #fff; background-repeat: no-repeat; box-shadow: 0 50px 90px -30px rgba(20, 16, 10, .5), 0 0 0 1px rgba(0,0,0,.04); }
+.vs-zoom figcaption { margin-top: 14px; font-size: 15px; color: var(--muted); }
+.vs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); justify-items: center; align-items: start; gap: clamp(16px, 3vw, 36px); }
+.vs-grid .vs-phone { width: 100%; max-width: 240px; min-width: 0; padding: 7px; border-radius: 34px; }
+.vs-grid .vs-phone img { border-radius: 28px; }
+.vs-grid .vs-island { top: 14px; height: 15px; }
+.vs-grid.vs-wide { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.vs-grid .vs-tablet { width: 100%; }
 
 /* Gaps (only inside Vera) */
 .vs-gapsec { padding: clamp(28px, 4vw, 48px) 0; }
@@ -729,7 +916,7 @@ const CSS = `
 .vs-remove:hover { color: #c2410c; }
 .vs-pickable { cursor: pointer; transition: outline-color .15s, transform .2s; outline: 3px solid transparent; outline-offset: 6px; }
 .vs-pickable:hover, .vs-pickable:focus { outline-color: #e5603b; }
-.vs-addscreen { justify-self: center; height: 36px; padding: 0 16px; border: 1px dashed color-mix(in srgb, var(--fg) 30%, transparent); border-radius: 99px; background: transparent; color: var(--muted); font: 500 13px/1 Inter, sans-serif; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.vs-addscreen { justify-self: center; margin-top: -4px; height: 36px; padding: 0 16px; border: 1px dashed color-mix(in srgb, var(--fg) 30%, transparent); border-radius: 99px; background: transparent; color: var(--muted); font: 500 13px/1 Inter, sans-serif; cursor: pointer; opacity: 0; transition: opacity .15s; }
 .vs-sec:hover .vs-addscreen, .vs-hero:hover .vs-addscreen, .vs-addscreen:focus { opacity: 1; }
 .vs-addscreen:hover { color: var(--fg); border-color: var(--fg); }
 .vs-hiddenbar { padding: 14px 0; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 3%, transparent); font-size: 14px; color: var(--muted); }
@@ -746,5 +933,11 @@ const CSS = `
   .vs-stages li { grid-column: auto !important; }
   .vs-pcols { grid-template-columns: 1fr; }
   .vs-phone { width: 44%; }
+  .vs-flow { flex-wrap: wrap; justify-content: center; gap: 16px; }
+  .vs-step { flex: 0 0 42%; max-width: none; }
+  .vs-arrow { display: none; }
+  .vs-detail { flex-direction: column; }
+  .vs-detail .vs-phone { width: 60%; }
+  .vs-zoom { width: 90%; }
 }
 `;

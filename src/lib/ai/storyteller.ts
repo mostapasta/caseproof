@@ -22,6 +22,7 @@ Rules:
 - metrics: give each number (by its index) to the section it belongs to, at most once.
 - personas: true for the one section that should show the persona cards (usually users or research). competitors: true for the section that shows the competitor list. process: true for the section that shows the process stages (usually process).
 - screens: give each section the screens that show what it talks about, using the screen descriptions. cover: 1–3 screens that best show the final design, for the top of the page.
+- layout: how to show a section's screens: "flow" (2–4 screens as steps, good for process), "compare" (exactly 2: before and after, good for decisions), "detail" (1 screen with its key part enlarged), "single" (1 big screen), "trio" (3 screens), "grid" (4 or more), or "auto".
 - Use every fact once: don't repeat a fact in two sections, and don't skip facts.
 - Each screen at most once in the sections (the cover may repeat one).`;
 
@@ -41,6 +42,7 @@ const SCHEMA = obj({
       personas: { type: "boolean" },
       competitors: { type: "boolean" },
       process: { type: "boolean" },
+      layout: { type: "string", enum: ["auto", "trio", "flow", "compare", "single", "detail", "grid"] },
     }),
   },
 });

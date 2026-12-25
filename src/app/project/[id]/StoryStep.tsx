@@ -12,7 +12,7 @@ import { recruiterCheck } from "@/lib/recruiter";
 import { GAP_QUESTIONS, TOPIC_KEYS, type TopicKey } from "@/lib/topics";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/lib/types";
 import { completeFacts, type Analysis } from "@/lib/analysis";
-import { buildStory, type Story } from "@/lib/story";
+import { buildStory, DEVICES, LAYOUTS, type Story, type Visual } from "@/lib/story";
 import { THEMES, theme as getTheme } from "@/lib/themes";
 import type { Project } from "@/lib/types";
 
@@ -79,7 +79,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           img.onerror = () => resolve({ w: 1, h: 2 });
           img.src = src;
         });
-        map.set(item.alias, { src, width: size.w, height: size.h, name: m.name });
+        map.set(item.alias, { src, width: size.w, height: size.h, name: m.name, focus: item.screen.focus });
       }
       // Screens added on the page
       for (const x of s?.extras ?? []) {
@@ -405,6 +405,9 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           at={picking.at}
           target={picking.target}
           pictures={pictures}
+          visual={picking.target.section === "cover" ? story.coverVisual : story.sections.find((x) => x.id === picking.target.section)?.visual}
+          count={picking.target.section === "cover" ? story.cover.length : (story.sections.find((x) => x.id === picking.target.section)?.screens.length ?? 0)}
+          onVisual={(patch) => change((s) => edits.setVisual(s, picking.target.section, patch))}
           onPick={(alias) => {
             change((s) => edits.setScreen(s, picking.target, alias));
             setPicking(null);
@@ -470,6 +473,9 @@ function ScreenPicker({
   at,
   target,
   pictures,
+  visual,
+  count,
+  onVisual,
   onPick,
   onCover,
   onRemove,
@@ -479,6 +485,9 @@ function ScreenPicker({
   at: DOMRect;
   target: { section: string; alias: string | null };
   pictures: Map<string, Picture>;
+  visual?: Visual;
+  count: number;
+  onVisual: (patch: Partial<Visual>) => void;
   onPick: (alias: string) => void;
   onCover?: () => void;
   onRemove?: () => void;
@@ -501,10 +510,10 @@ function ScreenPicker({
   }, [onClose]);
 
   // Next to what was clicked, kept inside the window
-  const width = 340;
+  const width = 360;
   const left = Math.min(Math.max(12, at.left + at.width / 2 - width / 2), window.innerWidth - width - 12);
-  const below = at.bottom + 12 + 420 < window.innerHeight;
-  const top = below ? Math.max(12, Math.min(at.top + at.height / 2, window.innerHeight - 440)) : Math.max(12, window.innerHeight - 440);
+  const tall = count > 0 ? 600 : 440;
+  const top = Math.max(12, Math.min(at.top + at.height / 2 - tall / 3, window.innerHeight - tall - 12));
 
   return (
     <div
@@ -512,10 +521,54 @@ function ScreenPicker({
       tabIndex={-1}
       role="dialog"
       aria-label={target.alias ? "Change screen" : "Add a screen"}
-      className="fixed z-50 rounded-3xl border border-line bg-white p-4 shadow-lift outline-none"
-      style={{ left, top, width }}
+      className="fixed z-50 overflow-y-auto rounded-3xl border border-line bg-white p-4 shadow-lift outline-none"
+      style={{ left, top, width, maxHeight: "calc(100vh - 24px)" }}
     >
-      <p className="px-1 text-[15px] font-semibold">{target.alias ? "Change this screen" : "Add a screen"}</p>
+      {count > 0 && (
+        <>
+          <p className="px-1 text-[15px] font-semibold">Layout</p>
+          <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Layout">
+            {LAYOUTS.filter((l) => target.section !== "cover" || ["auto", "single", "trio", "compare", "grid"].includes(l.key)).map((l) => {
+              const on = (visual?.layout ?? "auto") === l.key;
+              const off = (l.key === "compare" && count < 2) || ((l.key === "trio" || l.key === "flow") && count < 2);
+              return (
+                <button
+                  key={l.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  disabled={off}
+                  title={off ? "Needs two or more screens" : l.hint}
+                  onClick={() => onVisual({ layout: l.key })}
+                  className={`h-8 rounded-full border px-3 text-[13px] transition disabled:cursor-not-allowed disabled:opacity-40 ${focusRing} ${on ? "border-foreground bg-foreground text-white" : "border-line hover:border-foreground/40"}`}
+                >
+                  {l.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-3 px-1 text-[15px] font-semibold">Device</p>
+          <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Device">
+            {DEVICES.map((d) => {
+              const on = (visual?.device ?? "auto") === d.key;
+              return (
+                <button
+                  key={d.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => onVisual({ device: d.key })}
+                  className={`h-8 rounded-full border px-3 text-[13px] transition ${focusRing} ${on ? "border-foreground bg-foreground text-white" : "border-line hover:border-foreground/40"}`}
+                >
+                  {d.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="my-4 border-t border-line" />
+        </>
+      )}
+      <p className="px-1 text-[15px] font-semibold">{target.alias ? "Swap this screen" : "Add a screen"}</p>
       <p className="mt-0.5 px-1 text-xs text-muted">Pick one of your screens, or upload a new one.</p>
       <div className="mt-3 grid max-h-56 grid-cols-4 gap-2 overflow-y-auto p-1">
         {[...pictures.entries()].map(([alias, p]) => (

@@ -7,6 +7,28 @@ export type Line = { id: string; text: string; sources: Source[]; edited?: boole
 
 export type SectionKind = "text" | "gap";
 
+/** How a section's screens are arranged, and in which device */
+export type Layout = "auto" | "trio" | "flow" | "compare" | "single" | "detail" | "grid";
+export type Device = "auto" | "phone" | "tablet" | "laptop" | "browser" | "plain";
+export type Visual = { layout: Layout; device: Device; labels?: string[] }; // labels: "Before" / "After" for compare
+export const LAYOUTS: { key: Layout; label: string; hint: string }[] = [
+  { key: "auto", label: "Auto", hint: "Vera picks" },
+  { key: "single", label: "Hero", hint: "One big screen" },
+  { key: "trio", label: "Trio", hint: "Three, middle raised" },
+  { key: "flow", label: "Flow", hint: "A row, step by step" },
+  { key: "compare", label: "Before → After", hint: "Two side by side" },
+  { key: "detail", label: "Zoom", hint: "A detail, enlarged" },
+  { key: "grid", label: "Grid", hint: "Many screens" },
+];
+export const DEVICES: { key: Device; label: string }[] = [
+  { key: "auto", label: "Auto" },
+  { key: "phone", label: "Phone" },
+  { key: "tablet", label: "Tablet" },
+  { key: "laptop", label: "Laptop" },
+  { key: "browser", label: "Browser" },
+  { key: "plain", label: "Plain" },
+];
+
 export type Section = {
   id: string;
   topic: TopicKey;
@@ -20,6 +42,7 @@ export type Section = {
   stages: Stage[];
   screens: string[]; // item aliases (M1…) of screens shown in this section
   gap?: { why: string; question: string }; // for kind "gap": what's missing and what Vera will ask
+  visual?: Visual; // how the screens are shown (auto if missing)
   hidden?: boolean; // the designer hid it: kept, but not on the page
   custom?: boolean; // a section the designer added
 };
@@ -30,6 +53,7 @@ export type Story = {
   tagline: Line | null;
   meta: { role: string; team: string; timeline: string; tools: string[] };
   cover: string[]; // aliases of the screens in the hero
+  coverVisual?: Visual;
   sections: Section[];
   theme: string;
   extras?: { alias: string; id: string }[]; // screens the designer uploaded on the page (U1…), by material id
@@ -51,6 +75,7 @@ export type StoryPlan = {
     personas: boolean;
     competitors: boolean;
     process: boolean;
+    layout?: Layout; // how to show its screens
   }[];
 };
 
@@ -109,7 +134,14 @@ export function buildStory(project: { id: string; name: string; role: string; ti
       .filter((l) => l.text && l.sources.length > 0); // no source, no claim
     const metrics = p.metrics.filter((i) => a.metrics[i] && !metricsUsed.has(i)).map((i) => (metricsUsed.add(i), a.metrics[i]));
     if (!lines.length && !metrics.length) continue; // an empty part becomes a gap below, not an empty section
-    sections.push({ ...blank(p.topic), headline: p.headline.trim(), lines, metrics, screens: p.screens.filter((x) => screens.has(x)) });
+    sections.push({
+      ...blank(p.topic),
+      headline: p.headline.trim(),
+      lines,
+      metrics,
+      screens: p.screens.filter((x) => screens.has(x)),
+      visual: p.layout && p.layout !== "auto" ? { layout: p.layout, device: "auto" } : undefined,
+    });
   }
 
   // 2. Nothing Vera found gets lost: facts the storyteller skipped go to their own part of the story
@@ -208,6 +240,7 @@ export function practicePlan(a: Analysis): StoryPlan {
       personas: topic === "users",
       competitors: topic === "competitors",
       process: topic === "process",
+      layout: (topic === "process" ? "flow" : "auto") as Layout,
     };
   });
   // Metrics that didn't find a home go with testing, or research
