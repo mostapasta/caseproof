@@ -2,6 +2,7 @@
 // The page (StoryPage) draws it; later steps edit it in place. Shared by the browser and the server.
 import type { Analysis, Competitor, Finding, Metric, Persona, Source, Stage } from "./analysis";
 import { TOPICS, type TopicKey } from "./topics";
+import type { Style } from "./style";
 
 export type Line = { id: string; text: string; sources: Source[]; edited?: boolean }; // edited: the designer changed or wrote it
 
@@ -55,7 +56,8 @@ export type Story = {
   cover: string[]; // aliases of the screens in the hero
   coverVisual?: Visual;
   sections: Section[];
-  theme: string;
+  theme: string; // older colour look (Paper, Ink, Sand, Sage); the style below wins when set
+  style?: Style; // the full design: a template, or Vera's own
   extras?: { alias: string; id: string }[]; // screens the designer uploaded on the page (U1…), by material id
   practice?: boolean;
   createdAt: number;

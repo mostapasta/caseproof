@@ -14,7 +14,8 @@ import { GAP_QUESTIONS, TOPIC_KEYS, type TopicKey } from "@/lib/topics";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/lib/types";
 import { completeFacts, type Analysis } from "@/lib/analysis";
 import { buildStory, DEVICES, LAYOUTS, type Story, type Visual } from "@/lib/story";
-import { THEMES, theme as getTheme } from "@/lib/themes";
+import { THEMES } from "@/lib/themes";
+import { applyDesign, COLOR_LOOKS, describeStyle, FONTS, styleOf, TEMPLATES, tidyStyle, type Style } from "@/lib/style";
 import type { Project } from "@/lib/types";
 
 // The case study page: Vera writes the story from what it found, then shows the finished page.
@@ -267,6 +268,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           facts: facts.map((f) => ({ id: f.id, text: f.text })),
           screens,
           themes: THEMES.map((t) => ({ key: t.key, label: t.label })),
+          style: describeStyle(styleOf(s)),
           sections: s.sections.map((x) => ({ id: x.id, label: x.label })),
         }),
         signal: AbortSignal.timeout(120_000),
@@ -278,11 +280,13 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
       const actions: Action[] = data.actions ?? [];
       let changed = false;
       let skipped: string[] = [];
-      if (actions.length) {
+      const restyled = applyDesign(styleOf(current.current!), data.design);
+      if (actions.length || restyled) {
         const result = applyActions(current.current!, actions, facts, THEMES.map((t) => t.key), [...pictures.keys()]);
         skipped = result.skipped;
+        const next = restyled ? { ...result.story, style: restyled } : result.story;
         const before = JSON.stringify(current.current);
-        change(() => result.story);
+        change(() => next);
         changed = JSON.stringify(current.current) !== before;
       }
       setChat((c) => [...c, { id: Math.random().toString(36).slice(2), role: "vera", text: data.reply || "Done.", changed, skipped }]);
@@ -350,7 +354,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
     );
   }
 
-  const look = getTheme(story.theme);
+  const design = styleOf(story);
   const gaps = story.sections.filter((s) => s.kind === "gap").length;
 
   return (
@@ -404,22 +408,14 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           <button type="button" className={btnGhost} onClick={stepBack} disabled={!undo.length} title="Undo (⌘Z)">
             ↶ Undo
           </button>
-          <div className="flex items-center gap-1 rounded-full border border-line bg-white p-1" role="radiogroup" aria-label="Look">
-            {THEMES.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                role="radio"
-                aria-checked={look.key === t.key}
-                title={t.label}
-                onClick={async () => setStory(await saveStory({ ...story, theme: t.key }))}
-                className={`flex h-7 w-7 items-center justify-center rounded-full ${focusRing} ${look.key === t.key ? "ring-2 ring-foreground" : ""}`}
-              >
-                <span className="h-5 w-5 rounded-full border border-black/10" style={{ background: `linear-gradient(135deg, ${t.bg} 50%, ${t.palette[1]} 50%)` }} />
-                <span className="sr-only">{t.label}</span>
-              </button>
-            ))}
-          </div>
+          <DesignMenu
+            current={design}
+            onPick={(style, label) => change((st) => ({ ...st, style }), `Design: ${label}`)}
+            onAsk={() => {
+              setAskOpen(true);
+              window.setTimeout(() => window.dispatchEvent(new CustomEvent("vera:ask-draft", { detail: "Design a new style for my case study: " })), 50);
+            }}
+          />
           {mode === "edit" && (
             <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-line bg-white px-3.5 text-sm">
               <input type="checkbox" checked={sources} onChange={(e) => setSources(e.target.checked)} className="accent-foreground" />
@@ -442,9 +438,9 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
             onPick={async (kind) => {
               try {
                 const s = current.current!;
-                if (kind === "html") await downloadHtml(s, look, pictures);
+                if (kind === "html") await downloadHtml(s, design, pictures);
                 else if (kind === "md") await downloadMarkdown(s, pictures);
-                else await printPdf(s, look, pictures);
+                else await printPdf(s, design, pictures);
                 setToast(kind === "pdf" ? "Choose “Save as PDF” in the print window." : "Downloaded.");
               } catch (e) {
                 setToast(e instanceof Error ? e.message : "Couldn’t share it. Please try again.");
@@ -464,7 +460,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
       <div className="mt-4 overflow-hidden rounded-[28px] border border-line shadow-lift">
         <StoryPage
           story={story}
-          theme={look}
+          design={design}
           pictures={pictures}
           showSources={mode === "edit" && sources}
           inApp={mode === "edit"}
@@ -905,7 +901,7 @@ function RecruiterPanel({
 /* ---------- Ask Vera: an AI design assistant for the whole page ---------- */
 type ChatMessage = { id: string; role: "user" | "vera"; text: string; changed?: boolean; skipped?: string[]; error?: boolean };
 
-const QUICK = ["Make it shorter", "Make the opening punchier", "Rephrase my sentences to sound clearer", "More “I”, less “we”", "Try a different look", "Show the process as a flow"];
+const QUICK = ["Make it shorter", "Make the opening punchier", "Rephrase my sentences to sound clearer", "More “I”, less “we”", "Make it clean, modern and minimal", "Show the process as a flow"];
 const EXAMPLES = [
   "Make it dark and modern",
   "Put the deadlines screen in Testing, zoomed in",
@@ -931,6 +927,20 @@ function AskPanel({
   practice: boolean;
 }) {
   const [text, setText] = useState("");
+  useEffect(() => {
+    const draft = (e: Event) => {
+      setText((e as CustomEvent<string>).detail);
+      window.setTimeout(() => {
+        const el = input.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+      }, 0);
+    };
+    window.addEventListener("vera:ask-draft", draft);
+    return () => window.removeEventListener("vera:ask-draft", draft);
+  }, []);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -1042,5 +1052,150 @@ function AskPanel({
         </div>
       </div>
     </aside>
+  );
+}
+
+/** The Design menu: whole templates, colour variations, or ask Vera for a custom one */
+function DesignMenu({ current, onPick, onAsk }: { current: Style; onPick: (s: Style, label: string) => void; onAsk: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const [place, setPlace] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
+  // Keep the panel inside the window: under the button, moved left when there isn't room, and scrollable when short
+  useEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const r = button.current?.getBoundingClientRect();
+      if (!r) return;
+      const width = Math.min(620, window.innerWidth - 32);
+      const left = Math.max(16, Math.min(r.left, window.innerWidth - width - 16));
+      const top = r.bottom + 8;
+      setPlace({ top, left, width, maxHeight: window.innerHeight - top - 16 });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  return (
+    <div className="relative" ref={box}>
+      <button ref={button} type="button" className={btnGhost} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="h-4 w-4 rounded-full border border-black/10" style={{ background: `linear-gradient(135deg, ${current.colors.bg} 50%, ${current.colors.accent} 50%)` }} />
+        Design
+      </button>
+      {open && place && (
+        <div
+          className="fixed z-50 overflow-y-auto overscroll-contain rounded-3xl border border-line bg-white p-5 shadow-xl"
+          style={{ top: place.top, left: place.left, width: place.width, maxHeight: Math.max(240, place.maxHeight) }}
+        >
+          <div className="flex items-baseline justify-between">
+            <p className="font-semibold">Templates</p>
+            <p className="text-sm text-muted">Now: {current.name}</p>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {TEMPLATES.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => {
+                  onPick(t.style, t.label);
+                  setOpen(false);
+                }}
+                className={`rounded-2xl border p-2 text-left transition hover:border-foreground ${focusRing} ${current.template === t.key ? "border-foreground ring-1 ring-foreground" : "border-line"}`}
+              >
+                <TemplatePreview style={t.style} />
+                <p className="mt-2 px-1 text-sm font-semibold">{t.label}</p>
+                <p className="px-1 pb-1 text-xs text-muted">{t.hint}</p>
+              </button>
+            ))}
+          </div>
+          <p className="mt-5 font-semibold">Colours</p>
+          <p className="text-sm text-muted">Keep the layout, change the colours.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {COLOR_LOOKS.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => onPick(tidyStyle(current, { colors: c.colors, name: `${current.name.split(" · ")[0]} · ${c.label}` }), c.label)}
+                className={`inline-flex h-9 items-center gap-2 rounded-full border border-line px-3 text-sm hover:border-foreground ${focusRing}`}
+              >
+                <span className="h-4 w-4 rounded-full border border-black/10" style={{ background: `linear-gradient(135deg, ${c.colors.bg} 50%, ${c.colors.accent} 50%)` }} />
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-5 flex items-center justify-between gap-3 rounded-2xl bg-surface p-4">
+            <p className="text-sm">
+              <span className="font-semibold">Want something else?</span> Describe it and Vera designs it, e.g. “warm and playful” or “like an Apple page”.
+            </p>
+            <button
+              type="button"
+              className={`${btnPrimary} shrink-0 whitespace-nowrap`}
+              onClick={() => {
+                setOpen(false);
+                onAsk();
+              }}
+            >
+              ✦ Ask Vera
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A tiny drawing of a template: hero, headline and a card row, in its own colours, fonts and shape */
+function TemplatePreview({ style }: { style: Style }) {
+  const c = style.colors;
+  const centered = style.hero === "centered";
+  const split = style.hero === "split";
+  const r = Math.min(style.radius, 18) / 2;
+  const card = (k: number) => (
+    <span
+      key={k}
+      className="h-6 flex-1"
+      style={{
+        borderRadius: r,
+        background: style.surfaces === "filled" ? `linear-gradient(160deg, ${c.stage0}, ${c.stage1})` : "transparent",
+        border: style.surfaces === "outline" ? `1px solid ${c.line}` : undefined,
+        borderTop: style.surfaces === "none" ? `1px solid ${c.line}` : undefined,
+      }}
+    />
+  );
+  return (
+    <div aria-hidden className="h-28 overflow-hidden p-3" style={{ background: c.bg, color: c.fg, borderRadius: Math.max(6, r) }}>
+      <div className={split ? "flex items-center gap-2" : ""}>
+        <div className={split ? "flex-1" : centered ? "text-center" : ""}>
+          <p
+            className="leading-none"
+            style={{ fontFamily: FONTS[style.display].css, fontWeight: style.weight, fontSize: 22 * style.scale, letterSpacing: `${style.tracking}em`, textTransform: style.uppercase ? "uppercase" : "none" }}
+          >
+            Abroadly
+          </p>
+          <p className="mt-1.5 text-[8px]" style={{ color: c.muted }}>
+            A calmer way to plan a semester abroad
+          </p>
+        </div>
+        {split && <span className="h-14 w-16" style={{ borderRadius: r, background: `linear-gradient(160deg, ${c.stage0}, ${c.stage1})` }} />}
+      </div>
+      <div className="mt-3 flex gap-1.5">{[0, 1, 2].map(card)}</div>
+      <span className="mt-2 block h-1 w-6 rounded-full" style={{ background: c.accent }} />
+    </div>
   );
 }

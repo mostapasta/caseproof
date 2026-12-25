@@ -3,7 +3,7 @@
 import type { Persona, Source } from "@/lib/analysis";
 import type { Device, Layout, Section, Story, Visual } from "@/lib/story";
 import type { Focus } from "@/lib/analysis";
-import type { Theme } from "@/lib/themes";
+import { contrast, FONTS, fontsUrl, type Style } from "@/lib/style";
 import { GAP_OPTIONS } from "@/lib/topics";
 import { useEffect, useState } from "react";
 
@@ -96,20 +96,20 @@ const initials = (name: string) =>
 
 export default function StoryPage({
   story,
-  theme,
+  design,
   pictures,
   showSources = false,
   inApp = false,
   editor,
 }: {
   story: Story;
-  theme: Theme;
+  design: Style;
   pictures: Map<string, Picture>; // by item alias (M1…)
   showSources?: boolean;
   inApp?: boolean; // gaps and source chips only show inside Vera
   editor?: StoryEditor; // when set, everything on the page can be clicked and changed
 }) {
-  const serif = theme.key === "sand";
+  const serif = Boolean(FONTS[design.display].serif);
   const shown = story.sections.filter((s) => (inApp || s.kind !== "gap") && (!s.hidden || editor));
   let n = 0;
   const numbered = new Map(shown.filter((s) => s.kind !== "gap" && !s.hidden).map((s) => [s.id, ++n]));
@@ -126,7 +126,25 @@ export default function StoryPage({
   const t = (path: TextPath) => (editor ? (v: string) => editor.text(path, v) : undefined);
 
   return (
-    <div className={`vs${serif ? " vs-serif" : ""}${inApp ? " vs-app" : ""}${editor ? " vs-editing" : ""}`} style={vars(theme)}>
+    <div
+      className={[
+        "vs",
+        serif && "vs-serif",
+        inApp && "vs-app",
+        editor && "vs-editing",
+        `vs-h-${design.hero}`,
+        design.heads === "stacked" && "vs-stacked",
+        `vs-surf-${design.surfaces}`,
+        `vs-st-${design.stage}`,
+        !design.dividers && "vs-nodiv",
+        !design.numbers && "vs-nonum",
+        design.uppercase && "vs-caps",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={vars(design)}
+    >
+      <style>{`@import url("${fontsUrl(design)}");`}</style>
       <style>{CSS}</style>
 
       {/* Hero */}
@@ -185,8 +203,10 @@ export default function StoryPage({
             <div className="vs-wrap">
               <div className="vs-head">
                 <p className="vs-num">
-                  {pad(numbered.get(s.id) ?? 0)}
-                  <span>/{pad(total)}</span>{" "}
+                  <span className="vs-digits">
+                    {pad(numbered.get(s.id) ?? 0)}
+                    <span>/{pad(total)}</span>{" "}
+                  </span>
                   <Editable value={s.label} onSave={t({ at: "label", section: s.id })} editor={editor} />
                 </p>
                 <div>
@@ -720,47 +740,53 @@ function Gap({ section, editor }: { section: Section; editor?: StoryEditor }) {
 // Balanced rows on a 6-column grid: 3 → one row, 4 → 2 × 2, 5 → 3 then 2
 const span = (i: number, n: number) => (n === 1 ? 6 : n === 2 || n === 4 ? 3 : n === 5 && i >= 3 ? 3 : 2);
 
-function vars(t: Theme): React.CSSProperties {
+function vars(d: Style): React.CSSProperties {
+  const c = d.colors;
+  const space = d.density === "tight" ? 0.75 : d.density === "airy" ? 1.3 : 1;
   return {
-    "--bg": t.bg,
-    "--fg": t.fg,
-    "--muted": t.muted,
-    "--line": t.line,
-    "--s0": t.stage[0],
-    "--s1": t.stage[1],
-    "--frame": t.frame,
-    "--accent": t.palette[1],
-    "--accent2": t.palette[2],
-    "--soft": t.palette[3],
+    "--bg": c.bg,
+    "--fg": c.fg,
+    "--muted": c.muted,
+    "--line": c.line,
+    "--s0": c.stage0,
+    "--s1": c.stage1,
+    "--frame": c.frame,
+    "--accent": c.accent,
+    "--onaccent": contrast(c.accent, "#ffffff") >= 3 ? "#ffffff" : "#111111",
+    "--display": FONTS[d.display].css,
+    "--body": FONTS[d.body].css,
+    "--dw": String(d.weight),
+    "--dt": `${d.tracking}em`,
+    "--case": d.uppercase ? "uppercase" : "none",
+    "--scale": String(d.scale),
+    "--r": `${d.radius}px`,
+    "--rs": `${Math.round(d.radius * 1.3)}px`,
+    "--space": String(space),
   } as React.CSSProperties;
 }
 
 const CSS = `
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600;700&family=Instrument+Serif:ital@0;1&display=swap");
-.vs { background: var(--bg); color: var(--fg); font: 18px/1.65 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; --display: "Inter Tight", Inter, sans-serif; }
-.vs.vs-serif { --display: "Instrument Serif", "Iowan Old Style", Georgia, serif; }
+.vs { background: var(--bg); color: var(--fg); font: 18px/1.65 var(--body); -webkit-font-smoothing: antialiased; }
 .vs * { box-sizing: border-box; }
 .vs :where(h1, h2, h3, p, dl, dd, ul, ol, blockquote, figure) { margin: 0; padding: 0; }
 .vs :where(ul, ol) { list-style: none; }
 .vs-wrap { max-width: 1180px; margin: 0 auto; padding: 0 clamp(20px, 5vw, 56px); }
 
 /* Hero */
-.vs-hero { padding: clamp(40px, 7vw, 88px) 0 clamp(40px, 6vw, 72px); }
+.vs-hero { padding: calc(clamp(40px, 7vw, 88px) * var(--space)) 0 calc(clamp(40px, 6vw, 72px) * var(--space)); }
 .vs-topline { display: flex; justify-content: space-between; padding-bottom: 18px; border-bottom: 1px solid var(--line); font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.vs-title { margin-top: clamp(28px, 5vw, 56px); font-family: var(--display); font-weight: 600; font-size: clamp(52px, 9vw, 120px); line-height: .95; letter-spacing: -.045em; }
-.vs-serif .vs-title { font-weight: 400; letter-spacing: -.03em; }
+.vs-title { margin-top: clamp(28px, 5vw, 56px); font-family: var(--display); font-weight: var(--dw); font-size: calc(clamp(52px, 9vw, 120px) * var(--scale)); line-height: .95; letter-spacing: calc(var(--dt) - .01em); text-transform: var(--case); }
 .vs-tagline { margin-top: clamp(18px, 2.4vw, 28px); max-width: 760px; font-size: clamp(20px, 2.1vw, 26px); line-height: 1.45; color: var(--muted); }
 .vs-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 24px; margin-top: clamp(40px, 5.5vw, 72px); padding-top: 22px; border-top: 1px solid var(--line); }
 .vs-meta dt { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .vs-meta dd { margin-top: 6px; font-size: 16px; line-height: 1.45; }
 
 /* Sections */
-.vs-sec { padding: clamp(56px, 8vw, 112px) 0; border-top: 1px solid var(--line); }
+.vs-sec { padding: calc(clamp(56px, 8vw, 112px) * var(--space)) 0; border-top: 1px solid var(--line); }
 .vs-head { display: grid; grid-template-columns: minmax(150px, 260px) 1fr; gap: clamp(20px, 4vw, 56px); }
 .vs-num { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-top: 12px; }
 .vs-num span { opacity: .5; margin-right: 6px; }
-.vs h2 { font-family: var(--display); font-weight: 600; font-size: clamp(32px, 4vw, 52px); line-height: 1.04; letter-spacing: -.03em; max-width: 820px; }
-.vs-serif h2 { font-weight: 400; letter-spacing: -.015em; }
+.vs h2 { font-family: var(--display); font-weight: var(--dw); font-size: calc(clamp(32px, 4vw, 52px) * var(--scale)); line-height: 1.04; letter-spacing: var(--dt); max-width: 820px; text-transform: var(--case); }
 .vs-body { margin-top: 26px; max-width: 720px; font-size: 19px; line-height: 1.7; }
 .vs-statement { margin-top: 26px; max-width: 800px; font-family: var(--display); font-size: clamp(22px, 2.4vw, 30px); line-height: 1.35; letter-spacing: -.01em; color: var(--fg); }
 .vs-src { display: inline-block; margin-left: 5px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 99px; font: 500 10.5px/1.5 Inter, sans-serif; letter-spacing: 0; color: var(--muted); vertical-align: 3px; white-space: nowrap; }
@@ -768,17 +794,16 @@ const CSS = `
 
 /* Numbers */
 .vs-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: clamp(36px, 5vw, 56px); }
-.vs-metric { padding: 28px; border-radius: 26px; background: linear-gradient(160deg, var(--s0), var(--s1)); }
-.vs-value { font-family: var(--display); font-weight: 600; font-size: clamp(44px, 5vw, 68px); line-height: 1; letter-spacing: -.04em; }
-.vs-serif .vs-value { font-weight: 400; }
+.vs-metric { padding: 28px; border-radius: var(--r); background: linear-gradient(160deg, var(--s0), var(--s1)); }
+.vs-value { font-family: var(--display); font-weight: var(--dw); font-size: calc(clamp(44px, 5vw, 68px) * var(--scale)); line-height: 1; letter-spacing: var(--dt); }
 .vs-value.vs-long { font-size: clamp(36px, 3.6vw, 52px); }
 .vs-mlabel { margin-top: 14px; font-size: 15px; line-height: 1.5; color: var(--muted); }
 
 /* Personas */
 .vs-personas { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: clamp(36px, 5vw, 56px); }
-.vs-persona { padding: clamp(24px, 3vw, 36px); border: 1px solid var(--line); border-radius: 28px; }
+.vs-persona { padding: clamp(24px, 3vw, 36px); border: 1px solid var(--line); border-radius: var(--r); }
 .vs-who { display: flex; align-items: center; gap: 16px; }
-.vs-avatar { display: flex; width: 56px; height: 56px; flex: none; align-items: center; justify-content: center; border-radius: 99px; background: var(--accent); color: #fff; font: 600 18px/1 Inter, sans-serif; }
+.vs-avatar { display: flex; width: 56px; height: 56px; flex: none; align-items: center; justify-content: center; border-radius: 99px; background: var(--accent); color: var(--onaccent); font: 600 18px/1 var(--body); }
 .vs-who h3 { font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .vs-plabel { margin-top: 2px; font-size: 14px; color: var(--muted); }
 .vs-persona blockquote { margin-top: 22px; font-family: var(--display); font-size: 24px; line-height: 1.3; letter-spacing: -.01em; }
@@ -791,23 +816,23 @@ const CSS = `
 
 /* Process */
 .vs-stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin-top: clamp(36px, 5vw, 56px); }
-.vs-stages li { padding: clamp(22px, 2.6vw, 30px); border-radius: 26px; background: linear-gradient(160deg, var(--s0), var(--s1)); }
+.vs-stages li { padding: clamp(22px, 2.6vw, 30px); border-radius: var(--r); background: linear-gradient(160deg, var(--s0), var(--s1)); }
 .vs-fn { font-size: 13px; color: var(--muted); }
-.vs-stages h3 { margin-top: 10px; font-family: var(--display); font-weight: 600; font-size: 24px; letter-spacing: -.02em; }
-.vs-serif .vs-stages h3 { font-weight: 400; font-size: 28px; }
+.vs-stages h3 { margin-top: 10px; font-family: var(--display); font-weight: var(--dw); font-size: calc(24px * var(--scale)); letter-spacing: var(--dt); }
+.vs-serif .vs-stages h3 { font-size: calc(28px * var(--scale)); }
 .vs-stages p { margin-top: 10px; font-size: 16px; line-height: 1.55; }
 
 /* Competitors */
 .vs-competitors { margin-top: clamp(36px, 5vw, 56px); border-top: 1px solid var(--line); }
 .vs-competitors li { display: grid; grid-template-columns: minmax(150px, 260px) 1fr; gap: clamp(20px, 4vw, 56px); padding: 22px 0; border-bottom: 1px solid var(--line); }
-.vs-cname { font-family: var(--display); font-weight: 600; font-size: 22px; letter-spacing: -.015em; }
-.vs-serif .vs-cname { font-weight: 400; font-size: 26px; }
+.vs-cname { font-family: var(--display); font-weight: var(--dw); font-size: calc(22px * var(--scale)); letter-spacing: var(--dt); }
+.vs-serif .vs-cname { font-size: calc(26px * var(--scale)); }
 .vs-cnote { font-size: 17px; line-height: 1.6; color: var(--muted); }
 
 /* Screens */
 .vs-figs { display: grid; gap: 16px; margin-top: clamp(36px, 5vw, 64px); }
 .vs-cover { margin-top: clamp(36px, 5vw, 56px); }
-.vs-stage { display: flex; justify-content: center; align-items: center; gap: clamp(16px, 3.5vw, 44px); padding: clamp(28px, 6vw, 80px); border-radius: clamp(22px, 3vw, 36px); background: linear-gradient(160deg, var(--s0), var(--s1)); overflow: hidden; }
+.vs-stage { display: flex; justify-content: center; align-items: center; gap: clamp(16px, 3.5vw, 44px); padding: clamp(28px, 6vw, 80px); border-radius: var(--rs); background: linear-gradient(160deg, var(--s0), var(--s1)); overflow: hidden; }
 .vs-cover .vs-stage { padding-top: clamp(40px, 7vw, 96px); padding-bottom: clamp(40px, 7vw, 96px); }
 .vs-stage img { display: block; width: 100%; height: auto; }
 .vs figure { margin: 0; }
@@ -922,6 +947,36 @@ const CSS = `
 .vs-hiddenbar { padding: 14px 0; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 3%, transparent); font-size: 14px; color: var(--muted); }
 .vs-hiddenbar .vs-wrap { display: flex; align-items: center; justify-content: space-between; }
 .vs-you { border-color: color-mix(in srgb, #e5603b 40%, transparent); color: #c2410c; }
+
+/* Design variations (from the Style) */
+.vs-num > .vs-digits { color: var(--accent); opacity: 1; }
+.vs-src { border-color: color-mix(in srgb, var(--muted) 30%, transparent); }
+.vs-digits span { color: var(--muted); }
+.vs-nonum .vs-digits { display: none; }
+.vs-caps .vs-num, .vs-caps .vs-topline, .vs-caps .vs-meta dt { letter-spacing: .14em; }
+.vs-stacked .vs-head { grid-template-columns: 1fr; gap: 14px; }
+.vs-stacked .vs-num { padding-top: 0; }
+.vs-stacked .vs-competitors li { grid-template-columns: minmax(140px, 220px) 1fr; }
+.vs-nodiv .vs-sec, .vs-nodiv .vs-topline, .vs-nodiv .vs-meta, .vs-nodiv .vs-foot { border-color: transparent; }
+.vs-nodiv .vs-topline { padding-bottom: 0; }
+.vs-surf-outline .vs-metric, .vs-surf-outline .vs-stages li { background: transparent; border: 1px solid var(--line); }
+.vs-surf-none .vs-metric, .vs-surf-none .vs-stages li { background: transparent; border-radius: 0; padding: 22px 0 0; border-top: 1px solid var(--line); }
+.vs-surf-none .vs-persona { border-width: 1px 0 0; border-radius: 0; padding-left: 0; padding-right: 0; }
+.vs-st-flat .vs-stage { background: var(--s0); }
+.vs-st-none .vs-stage { background: transparent; padding-left: 0; padding-right: 0; }
+/* Hero: centred */
+.vs-h-centered .vs-hero > .vs-wrap:first-child { text-align: center; }
+.vs-h-centered .vs-tagline { margin-left: auto; margin-right: auto; }
+.vs-h-centered .vs-meta { justify-items: center; }
+/* Hero: split, text beside the screens */
+.vs-h-split .vs-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(24px, 4vw, 64px); max-width: 1280px; margin: 0 auto; padding-left: clamp(20px, 5vw, 56px); padding-right: clamp(20px, 5vw, 56px); }
+.vs-h-split .vs-hero > .vs-wrap { max-width: none; margin: 0; padding: 0; }
+.vs-h-split .vs-title { font-size: calc(clamp(44px, 6.2vw, 92px) * var(--scale)); }
+.vs-h-split .vs-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.vs-h-split .vs-cover { margin-top: 0; }
+.vs-h-split .vs-cover .vs-stage { min-height: 520px; }
+.vs-h-split .vs-cover .vs-phones .vs-phone { width: min(230px, 30%); }
+@media (max-width: 900px) { .vs-h-split .vs-hero { grid-template-columns: 1fr; } }
 
 .vs-foot { padding: 40px 0 56px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .vs-foot .vs-wrap { display: flex; justify-content: space-between; }

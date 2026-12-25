@@ -4,6 +4,7 @@
 import type { Finding, Source } from "./analysis";
 import { LAYOUTS, DEVICES, type Device, type Layout, type Line, type Section, type Story } from "./story";
 import type { TopicKey } from "./topics";
+import { COLOR_LOOKS, styleOf, tidyStyle, type DesignChange } from "./style";
 
 export type LineSpec = { text: string; from: string[] }; // from: fact ids (F3), line ids (L…), or "user"
 
@@ -34,7 +35,7 @@ export type Action = {
   screens: string[];
 };
 
-export type AssistReply = { reply: string; actions: Action[] };
+export type AssistReply = { reply: string; actions: Action[]; design?: Partial<DesignChange> };
 
 const YOU: Source = { item: "You", where: "in chat" };
 const rid = () => Math.random().toString(36).slice(2, 10);
@@ -106,7 +107,11 @@ export function applyActions(story: Story, actions: Action[], facts: Finding[], 
     const sec = a.section && a.section !== "cover" ? find(a.section) : undefined;
     switch (a.type) {
       case "set_theme":
-        if (themes.includes(a.text)) s.theme = a.text;
+        if (themes.includes(a.text)) {
+          const look = COLOR_LOOKS.find((c) => c.key === a.text);
+          s.theme = a.text;
+          if (look) s.style = tidyStyle(styleOf(s), { colors: look.colors });
+        }
         break;
       case "set_layout": {
         const patch = { layout: isLayout(a.layout) ? a.layout : "auto", device: isDevice(a.device) ? a.device : "auto" } as const;

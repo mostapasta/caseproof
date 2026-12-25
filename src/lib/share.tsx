@@ -6,7 +6,7 @@ import StoryPage, { type Picture } from "@/components/story/StoryPage";
 import { slug, toDataUrl, zip } from "./export";
 import type { Story } from "./story";
 import { topicTitle } from "./story";
-import type { Theme } from "./themes";
+import type { Style } from "./style";
 
 /** The pictures as data URLs, so the page file works on its own, offline and anywhere. */
 async function embedded(pictures: Map<string, Picture>, used: Set<string>) {
@@ -23,11 +23,11 @@ const usedScreens = (story: Story) =>
   new Set([...story.cover, ...story.sections.filter((s) => !s.hidden && s.kind !== "gap").flatMap((s) => s.screens)]);
 
 /** The case study as one complete web page */
-export async function storyHtml(story: Story, theme: Theme, pictures: Map<string, Picture>, forPrint = false): Promise<string> {
+export async function storyHtml(story: Story, design: Style, pictures: Map<string, Picture>, forPrint = false): Promise<string> {
   const pics = await embedded(pictures, usedScreens(story));
   const host = document.createElement("div");
   const root = createRoot(host);
-  flushSync(() => root.render(<StoryPage story={story} theme={theme} pictures={pics} />));
+  flushSync(() => root.render(<StoryPage story={story} design={design} pictures={pics} />));
   const body = host.innerHTML;
   root.unmount();
   const description = (story.tagline?.text ?? "").replace(/"/g, "&quot;");
@@ -40,7 +40,7 @@ export async function storyHtml(story: Story, theme: Theme, pictures: Map<string
 <meta name="description" content="${description}">
 <meta property="og:title" content="${escape(story.title)}">
 <meta property="og:description" content="${description}">
-<style>html,body{margin:0;background:${theme.bg}}${forPrint ? PRINT : ""}</style>
+<style>html,body{margin:0;background:${design.colors.bg}}${forPrint ? PRINT : ""}</style>
 </head>
 <body>
 ${body}
@@ -57,17 +57,17 @@ const PRINT = `@page{size:A4;margin:12mm}
 .vs-wrap{padding:0 6mm !important}`;
 
 /** Download the page as one .html file */
-export async function downloadHtml(story: Story, theme: Theme, pictures: Map<string, Picture>) {
-  const html = await storyHtml(story, theme, pictures);
+export async function downloadHtml(story: Story, design: Style, pictures: Map<string, Picture>) {
+  const html = await storyHtml(story, design, pictures);
   save(new Blob([html], { type: "text/html" }), `${slug(story.title) || "case-study"}.html`);
 }
 
 /** Open the page in a new tab, ready to "Save as PDF" in the print dialog */
-export async function printPdf(story: Story, theme: Theme, pictures: Map<string, Picture>) {
+export async function printPdf(story: Story, design: Style, pictures: Map<string, Picture>) {
   const win = window.open("", "_blank");
   if (!win) throw new Error("Allow pop-ups for Vera to save the PDF.");
   win.document.write("<p style='font:16px Inter,sans-serif;padding:40px'>Preparing your PDF…</p>");
-  const html = await storyHtml(story, theme, pictures, true);
+  const html = await storyHtml(story, design, pictures, true);
   win.document.open();
   win.document.write(html);
   win.document.close();
