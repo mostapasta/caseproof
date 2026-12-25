@@ -9,6 +9,7 @@ import { addAnswer, addMaterial, getAnalysis, getStory, listMaterials, saveAnswe
 import * as edits from "@/lib/storyEdits";
 import { downloadHtml, downloadMarkdown, printPdf } from "@/lib/share";
 import { recruiterCheck } from "@/lib/recruiter";
+import { applyActions, describeStory, type Action } from "@/lib/assist";
 import { GAP_QUESTIONS, TOPIC_KEYS, type TopicKey } from "@/lib/topics";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/lib/types";
 import { completeFacts, type Analysis } from "@/lib/analysis";
@@ -29,6 +30,9 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
   const [undo, setUndo] = useState<Story[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [asking, setAsking] = useState(false);
   const running = useRef(false);
   const current = useRef<Story | null>(null);
   useEffect(() => {
@@ -240,6 +244,55 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
     });
   }
 
+  // Ask Vera: send the request, apply the actions it returns as one change (one Undo brings it all back)
+  async function ask(message: string) {
+    const s = current.current;
+    if (!s || !analysis || asking || !message.trim()) return;
+    const history = chat.map((m) => ({ role: m.role, text: m.text }));
+    setChat((c) => [...c, { id: Math.random().toString(36).slice(2), role: "user", text: message.trim() }]);
+    setAsking(true);
+    try {
+      const facts = completeFacts(analysis);
+      const screens = [
+        ...analysis.items.filter((i) => i.type === "image" && !i.error).map((i) => ({ alias: i.alias, shows: i.screen.shows || i.name })),
+        ...(s.extras ?? []).map((x) => ({ alias: x.alias, shows: pictures.get(x.alias)?.name ?? "an uploaded screen" })),
+      ];
+      const res = await fetch("/api/assist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: message.trim(),
+          history,
+          story: describeStory(s),
+          facts: facts.map((f) => ({ id: f.id, text: f.text })),
+          screens,
+          themes: THEMES.map((t) => ({ key: t.key, label: t.label })),
+          sections: s.sections.map((x) => ({ id: x.id, label: x.label })),
+        }),
+        signal: AbortSignal.timeout(120_000),
+      }).catch(() => {
+        throw new Error("Vera couldn’t reach its server.");
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Vera couldn’t do that just now.");
+      const actions: Action[] = data.actions ?? [];
+      let changed = false;
+      let skipped: string[] = [];
+      if (actions.length) {
+        const result = applyActions(current.current!, actions, facts, THEMES.map((t) => t.key), [...pictures.keys()]);
+        skipped = result.skipped;
+        const before = JSON.stringify(current.current);
+        change(() => result.story);
+        changed = JSON.stringify(current.current) !== before;
+      }
+      setChat((c) => [...c, { id: Math.random().toString(36).slice(2), role: "vera", text: data.reply || "Done.", changed, skipped }]);
+    } catch (e) {
+      setChat((c) => [...c, { id: Math.random().toString(36).slice(2), role: "vera", text: e instanceof Error ? e.message : "Something went wrong.", error: true }]);
+    } finally {
+      setAsking(false);
+    }
+  }
+
   async function upload(file: File) {
     if (!IMAGE_TYPES.includes(file.type) || file.size > MAX_IMAGE_BYTES) {
       setToast("Use a PNG or JPG up to 5 MB.");
@@ -301,7 +354,18 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
   const gaps = story.sections.filter((s) => s.kind === "gap").length;
 
   return (
-    <section>
+    <section className={askOpen ? "xl:pr-[420px]" : ""}>
+      {askOpen && (
+        <AskPanel
+          chat={chat}
+          busy={asking}
+          onAsk={ask}
+          onUndo={stepBack}
+          canUndo={undo.length > 0}
+          onClose={() => setAskOpen(false)}
+          practice={Boolean(story.practice)}
+        />
+      )}
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -364,6 +428,14 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
           )}
           <button type="button" className={btnGhost} onClick={() => analysis && write(analysis, story.theme)} disabled={!analysis}>
             Rewrite
+          </button>
+          <button
+            type="button"
+            onClick={() => setAskOpen((o) => !o)}
+            aria-pressed={askOpen}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition ${focusRing} ${askOpen ? "border-brand bg-brand-soft text-foreground" : "border-line bg-white hover:border-foreground/40"}`}
+          >
+            <span aria-hidden className="text-brand">✦</span> Ask Vera
           </button>
           <ShareMenu
             gaps={gaps}
@@ -827,5 +899,148 @@ function RecruiterPanel({
         </div>
       </aside>
     </div>
+  );
+}
+
+/* ---------- Ask Vera: an AI design assistant for the whole page ---------- */
+type ChatMessage = { id: string; role: "user" | "vera"; text: string; changed?: boolean; skipped?: string[]; error?: boolean };
+
+const QUICK = ["Make it shorter", "Make the opening punchier", "Rephrase my sentences to sound clearer", "More “I”, less “we”", "Try a different look", "Show the process as a flow"];
+const EXAMPLES = [
+  "Make it dark and modern",
+  "Put the deadlines screen in Testing, zoomed in",
+  "Add a section called “What I’d build next” about email reminders",
+  "Move Testing before Key decisions",
+];
+
+function AskPanel({
+  chat,
+  busy,
+  onAsk,
+  onUndo,
+  canUndo,
+  onClose,
+  practice,
+}: {
+  chat: ChatMessage[];
+  busy: boolean;
+  onAsk: (message: string) => void;
+  onUndo: () => void;
+  canUndo: boolean;
+  onClose: () => void;
+  practice: boolean;
+}) {
+  const [text, setText] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
+  }, [chat.length, busy]);
+  useEffect(() => input.current?.focus(), []);
+  const send = (m: string) => {
+    if (!m.trim() || busy) return;
+    onAsk(m);
+    setText("");
+  };
+  const lastVera = [...chat].reverse().find((m) => m.role === "vera");
+
+  return (
+    <aside aria-label="Ask Vera" className="fixed bottom-4 right-4 top-[88px] z-40 flex w-[calc(100%-2rem)] max-w-[400px] flex-col overflow-hidden rounded-[28px] border border-line bg-white shadow-lift">
+      <div className="flex items-center justify-between border-b border-line px-5 py-4">
+        <div>
+          <p className="flex items-center gap-2 text-[15px] font-semibold">
+            <span aria-hidden className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-sm text-white">✦</span> Ask Vera
+          </p>
+          <p className="mt-0.5 text-xs text-muted">Change the look, layout, screens, sections or words.</p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close Ask Vera" className={`flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground ${focusRing}`}>
+          ×
+        </button>
+      </div>
+
+      <div ref={list} className="flex-1 space-y-3 overflow-y-auto px-5 py-5" aria-live="polite">
+        {chat.length === 0 && (
+          <div>
+            <p className="text-[15px] leading-relaxed">
+              Tell me what you’d like, like you’d tell a designer. I change the page right away, and you can undo anything.
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-muted">I only use what’s in your work or what you tell me here. I won’t make things up.</p>
+            <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-muted">Try</p>
+            <div className="mt-2 space-y-2">
+              {EXAMPLES.map((e) => (
+                <button key={e} type="button" onClick={() => send(e)} className={`block w-full rounded-2xl border border-line px-3.5 py-2.5 text-left text-sm transition hover:border-foreground/40 hover:bg-surface ${focusRing}`}>
+                  {e}
+                </button>
+              ))}
+            </div>
+            {practice && <p className="mt-5 rounded-2xl bg-accent-soft p-3 text-xs leading-relaxed">Practice mode: I understand only simple requests until an AI key is added.</p>}
+          </div>
+        )}
+        {chat.map((m) =>
+          m.role === "user" ? (
+            <div key={m.id} className="ml-8 rounded-2xl rounded-br-md bg-foreground px-3.5 py-2.5 text-[15px] leading-relaxed text-white">
+              {m.text}
+            </div>
+          ) : (
+            <div key={m.id} className="mr-6">
+              <div className={`rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[15px] leading-relaxed ${m.error ? "bg-accent-soft" : "bg-surface"}`}>{m.text}</div>
+              {m.skipped && m.skipped.length > 0 && (
+                <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted">Not done: {m.skipped.join("; ")}.</p>
+              )}
+              {m.changed && m === lastVera && canUndo && (
+                <button type="button" onClick={onUndo} className={`mt-1.5 rounded-full px-2 py-1 text-xs font-medium text-muted hover:bg-surface hover:text-foreground ${focusRing}`}>
+                  ↶ Undo this
+                </button>
+              )}
+            </div>
+          ),
+        )}
+        {busy && (
+          <div className="mr-6 inline-flex items-center gap-2 rounded-2xl rounded-bl-md bg-surface px-3.5 py-3 text-sm text-muted">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-brand" aria-hidden /> Vera is working on it…
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-line p-3">
+        <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+          {QUICK.map((q) => (
+            <button key={q} type="button" disabled={busy} onClick={() => send(q)} className={`h-8 shrink-0 rounded-full border border-line px-3 text-xs transition hover:border-foreground/40 disabled:opacity-50 ${focusRing}`}>
+              {q}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-end gap-2 rounded-2xl border border-line p-1.5 focus-within:border-foreground">
+          <textarea
+            ref={input}
+            rows={1}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              e.target.style.height = "auto";
+              e.target.style.height = `${Math.min(140, e.target.scrollHeight)}px`;
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send(text);
+              }
+            }}
+            placeholder="Ask Vera to change anything…"
+            aria-label="Message to Vera"
+            className="max-h-36 min-h-9 flex-1 resize-none bg-transparent px-2.5 py-1.5 text-[15px] leading-relaxed outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => send(text)}
+            disabled={!text.trim() || busy}
+            aria-label="Send"
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-white transition disabled:bg-line disabled:text-muted ${focusRing}`}
+          >
+            ↑
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }
