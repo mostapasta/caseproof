@@ -126,6 +126,14 @@ export default function Start() {
   // Free the preview images when leaving the page
   const urls = useRef<string[]>([]);
   useEffect(() => () => urls.current.forEach(URL.revokeObjectURL), []);
+  // Which AI reads the work: the start screen says where files go before anything is uploaded
+  const [reader, setReader] = useState<string | null>(null);
+  useEffect(() => {
+    fetch("/api/status")
+      .then((r) => r.json())
+      .then((x: { practice: boolean; provider: string }) => setReader(x.practice ? null : x.provider === "gemini" ? "Google Gemini" : "Anthropic’s Claude"))
+      .catch(() => setReader(null));
+  }, []);
 
   const hasWork = screens.length > 0 || links.length > 0 || cleanNotes(notes).length >= 20;
   const ready = name.trim().length > 0 && hasWork;
@@ -474,6 +482,12 @@ export default function Start() {
                 <span aria-hidden className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-moss-soft text-[10px] text-moss">✓</span>
                 Vera only uses what you give it. Every line can show where it came from.
               </p>
+              {reader && (
+                <p className="mt-2 flex items-start gap-2 text-xs leading-relaxed text-muted">
+                  <span aria-hidden className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[10px] font-semibold text-foreground">!</span>
+                  Your files are sent to {reader} to be read. Don’t upload confidential or NDA work.
+                </p>
+              )}
             </div>
             <div className="card hidden min-h-0 overflow-y-auto overscroll-contain p-5 lg:block">
               <div className="flex items-baseline justify-between">

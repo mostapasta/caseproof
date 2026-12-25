@@ -17,7 +17,6 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/lib/types";
 import { completeFacts, type Analysis } from "@/lib/analysis";
 import { buildStory, DEVICES, keepDesignerWork, LAYOUTS, type Story, type Visual } from "@/lib/story";
 import { THEMES } from "@/lib/themes";
-import { composeStudio, fitsStudio } from "@/lib/studio";
 import { applyDesign, COLOR_LOOKS, contrast, describeStyle, FONT_KEYS, FONTS, styleOf, TEMPLATES, tidyStyle, type Style } from "@/lib/style";
 import { canFormatWords, listKey, pathKey, type TextStyle } from "@/lib/textStyle";
 import type { Project } from "@/lib/types";
@@ -351,39 +350,6 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
     setPicking(null);
   }
 
-  // Put two phone screens into the studio photo (two floating iPhones) and show it where the picker was opened
-  async function studio() {
-    const s = current.current;
-    const target = picking?.target;
-    if (!s || !target) return;
-    const here = target.section === "cover" ? s.cover : (s.sections.find((x) => x.id === target.section)?.screens ?? []);
-    const phones = [...here, ...[...pictures.keys()].filter((a) => !here.includes(a))]
-      .map((a) => ({ alias: a, pic: pictures.get(a) }))
-      .filter((x): x is { alias: string; pic: Picture } => Boolean(x.pic && fitsStudio(x.pic.width, x.pic.height) && x.pic.name !== "Studio photo"));
-    if (phones.length < 2) {
-      setToast("The studio photo needs two phone screens.");
-      return;
-    }
-    setPicking(null);
-    setToast("Putting your screens into the studio photo…");
-    try {
-      const blob = await composeStudio(phones[0].pic.src, phones[1].pic.src);
-      const file = new File([blob], "Studio photo.jpg", { type: "image/jpeg" });
-      const m = await addMaterial({ projectId: project.id, type: "image", name: "Studio photo", caption: "", file });
-      const pic = await pictureOf(file, m.name);
-      const alias = `U${(current.current?.extras?.length ?? 0) + 1}`;
-      setPictures((map) => new Map(map).set(alias, pic));
-      const visual = { layout: "single" as const, device: "plain" as const };
-      change((st) => {
-        const withPhoto = { ...st, extras: [...(st.extras ?? []), { alias, id: m.id }] };
-        if (target.section === "cover") return { ...withPhoto, cover: [alias], coverVisual: visual };
-        return { ...withPhoto, sections: withPhoto.sections.map((x) => (x.id === target.section ? { ...x, screens: [alias], visual } : x)) };
-      }, "Your screens are in the studio photo. Undo brings back what was there.");
-    } catch (e) {
-      setToast(e instanceof Error ? e.message : "Couldn’t build the studio photo.");
-    }
-  }
-
   if (story === undefined) return null;
 
   if (!story || writing) {
@@ -592,7 +558,6 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
               : undefined
           }
           onUpload={upload}
-          onStudio={studio}
           onClose={() => setPicking(null)}
         />
       )}
@@ -643,7 +608,6 @@ function ScreenPicker({
   onCover,
   onRemove,
   onUpload,
-  onStudio,
   onClose,
 }: {
   at: DOMRect;
@@ -656,7 +620,6 @@ function ScreenPicker({
   onCover?: () => void;
   onRemove?: () => void;
   onUpload: (file: File) => void;
-  onStudio?: () => void;
   onClose: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -768,20 +731,6 @@ function ScreenPicker({
           e.target.value = "";
         }}
       />
-      {onStudio && (
-        <button
-          type="button"
-          onClick={onStudio}
-          className={`mt-3 flex w-full items-center gap-3 rounded-2xl border border-line p-2 text-left transition hover:border-foreground ${focusRing}`}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/mockups/studio/base.jpg" alt="" className="h-14 w-20 shrink-0 rounded-xl object-cover" />
-          <span>
-            <span className="block text-sm font-semibold">Studio photo</span>
-            <span className="block text-xs text-muted">Two of your phone screens in a real product photo</span>
-          </span>
-        </button>
-      )}
       {(onCover || onRemove) && (
         <div className="mt-3 flex gap-2 border-t border-line pt-3">
           {onCover && (

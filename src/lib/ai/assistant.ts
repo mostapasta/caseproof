@@ -47,7 +47,7 @@ Good taste: high contrast text, one accent, at most two fonts, minimal = lots of
 
 Actions (for content and layout of sections):
 - set_theme: text = one of the colour looks (keys given below); it only changes colours.
-- set_layout: section = a section id or "cover" (the top of the page); layout = auto | single (one big screen) | trio | flow (screens as steps) | compare (before → after) | detail (zoom into a part) | grid; device = auto | phone (a real iPhone frame) | simple (a simple drawn phone) | tablet | laptop | browser | plain. For a "studio photo" (two phones floating in a real product photo), tell them to click a screen and pick Studio photo.
+- set_layout: section = a section id or "cover" (the top of the page); layout = auto | single (one big screen) | trio | flow (screens as steps) | compare (before → after) | detail (zoom into a part) | grid; device = auto | phone (a real iPhone frame) | simple (a simple drawn phone) | tablet | laptop | browser | plain.
 - set_screens: section (id or "cover") and screens = the screen ids (M1…) to show there, in order.
 - move_section: section, after = a section id or "top".
 - hide_section / show_section / delete_section: section.

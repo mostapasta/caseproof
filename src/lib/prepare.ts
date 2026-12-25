@@ -7,6 +7,25 @@ import type { Material } from "./types";
 const MAX_SIDE = 1400; // px, the long side of a screen sent for reading
 const PDF_PAGES_AS_PICTURES = 8;
 const PDF_MAX_PAGES = 60;
+// Online hosts take about 4.5 MB per request, so what's sent for reading stays under this
+const MAX_SEND = 3_800_000; // characters of JSON
+const MAX_TEXT = 1_000_000;
+
+/** Make the pictures smaller (and, as a last step, fewer) until the request fits */
+async function fitPictures(images: { data: string; label: string }[], textLength: number) {
+  const size = (list: typeof images) => Math.min(textLength, MAX_TEXT) + list.reduce((n, x) => n + x.data.length + x.label.length, 0);
+  let list = images;
+  let side = MAX_SIDE;
+  while (size(list) > MAX_SEND && list.length > 0) {
+    side = Math.round(side * 0.8);
+    if (side < 700) {
+      list = list.slice(0, -1); // drop the last picture page; its text is still read
+      continue;
+    }
+    list = await Promise.all(list.map(async (x) => ({ ...x, data: await shrink(await (await fetch(x.data)).blob(), side) })));
+  }
+  return list;
+}
 
 /** Load a picture from a file */
 function loadImage(blob: Blob): Promise<HTMLImageElement> {
@@ -102,7 +121,7 @@ export async function prepare(
   }
   if (material.type === "pdf" && material.file) {
     const { text, images } = await readPdf(material.file, (n, of) => onStatus(`Reading page ${n} of ${of}`));
-    return { ...base, type: "pdf", text, images };
+    return { ...base, type: "pdf", text: text.slice(0, MAX_TEXT), images: await fitPictures(images, text.length) };
   }
   if (material.type === "link" && material.url) {
     onStatus("Opening the page");
