@@ -13,7 +13,7 @@ import { applyActions, describeStory, type Action } from "@/lib/assist";
 import { GAP_QUESTIONS, TOPIC_KEYS, type TopicKey } from "@/lib/topics";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/lib/types";
 import { completeFacts, type Analysis } from "@/lib/analysis";
-import { buildStory, DEVICES, LAYOUTS, type Story, type Visual } from "@/lib/story";
+import { buildStory, DEVICES, keepDesignerWork, LAYOUTS, type Story, type Visual } from "@/lib/story";
 import { THEMES } from "@/lib/themes";
 import { applyDesign, COLOR_LOOKS, describeStyle, FONTS, styleOf, TEMPLATES, tidyStyle, type Style } from "@/lib/style";
 import type { Project } from "@/lib/types";
@@ -40,8 +40,9 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
     current.current = story ?? null;
   }, [story]);
 
+  // Write the case study from what Vera found. A rewrite keeps the design, and Undo brings back the version before.
   const write = useCallback(
-    async (found: Analysis, themeKey?: string) => {
+    async (found: Analysis, previous?: Story) => {
       if (running.current) return;
       const a = { ...found, facts: completeFacts(found) }; // every fact the readers found, even ones the analyst merged away
       running.current = true;
@@ -56,7 +57,17 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error ?? "Vera couldn’t write the story.");
-        setStory(await saveStory(buildStory(project, a, data.plan, themeKey)));
+        const fresh = buildStory(project, a, data.plan, previous?.theme);
+        const kept = previous ? keepDesignerWork(fresh, previous) : fresh; // the designer's own words survive a rewrite
+        const next: Story = { ...kept, basedOn: found.updatedAt, ...(previous?.style ? { style: previous.style } : {}) };
+        if (previous) {
+          setUndo((u) => [...u.slice(-30), previous]);
+          const note = "Vera rewrote the case study and kept everything you wrote. Undo brings back the version before.";
+          setToast(note);
+          window.setTimeout(() => setToast((t) => (t === note ? null : t)), 6000);
+        }
+        current.current = next;
+        setStory(await saveStory(next));
       } catch (e) {
         setError(e instanceof Error ? e.message : "Something went wrong.");
       } finally {
@@ -422,7 +433,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
               Sources
             </label>
           )}
-          <button type="button" className={btnGhost} onClick={() => analysis && write(analysis, story.theme)} disabled={!analysis}>
+          <button type="button" className={btnGhost} onClick={() => analysis && write(analysis, story)} disabled={!analysis}>
             Rewrite
           </button>
           <button
@@ -454,6 +465,23 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
         <p className="mt-4 text-sm text-muted">
           Click any text to change it, click a screen to swap it, and hover a section to move, hide or delete it.
         </p>
+      )}
+
+      {/* Vera read the work again after this was written: offer to rewrite with the new findings */}
+      {analysis && analysis.updatedAt > (story.basedOn ?? story.createdAt) && (
+        <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-accent-soft px-5 py-4">
+          <p className="text-base">
+            <span className="font-semibold">Vera read your work again.</span> Rewrite the case study with what it found? Your design stays, and Undo brings back this version.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" className={btnGhost} onClick={() => change((st) => ({ ...st, basedOn: analysis.updatedAt }))}>
+              Keep this version
+            </button>
+            <button type="button" className={btnSmallDark} onClick={() => write(analysis, story)}>
+              Rewrite
+            </button>
+          </div>
+        </div>
       )}
 
       {/* The page */}
@@ -1094,7 +1122,7 @@ function DesignMenu({ current, onPick, onAsk }: { current: Style; onPick: (s: St
   }, [open]);
   return (
     <div className="relative" ref={box}>
-      <button ref={button} type="button" className={btnGhost} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={button} type="button" className={`${btnGhost} gap-2`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="h-4 w-4 rounded-full border border-black/10" style={{ background: `linear-gradient(135deg, ${current.colors.bg} 50%, ${current.colors.accent} 50%)` }} />
         Design
       </button>

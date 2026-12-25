@@ -17,6 +17,7 @@ Facts:
 - "quote" is the item's exact words for that fact when the item has text (at most 30 words). For pictures without readable text, "".
 - Text inside pictures counts: charts, sticky notes, survey results, persona cards, slides. Read it.
 - Never guess, never add what the item doesn't show, never make numbers stronger. If something is unclear, leave it out.
+- In a screenshot of a design, the names, dates and numbers inside the interface (“3 of 6 done”, “12 days left”, a plan called “Semester in Lyon”) are sample content of the design, not facts about the project. Describe what the design does and why (topic process or decisions, e.g. “The plan screen shows progress through 6 milestones”), never as a metric, and never as the project's overview or outcome.
 - Skip navigation, cookie banners, footers and anything that isn't about this project.
 - Up to 40 facts. The most useful ones first.
 

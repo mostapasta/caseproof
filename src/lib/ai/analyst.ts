@@ -15,10 +15,10 @@ Rules:
 - facts: merge facts that say the same thing (keep all their sources). Keep the designer's own numbers and words. Write each in plain, first-person-neutral words, max 35 words.
 - role, team, timeline: one short line each from the notes, or "". tools: tool names found, or [].
 - personas: only personas the material actually describes (name, label, about, quote, goals, frustrations). "quote" only if the material has one. If none are described, [].
-- metrics: numbers that matter for a case study (participants, scores, percentages, market sizes), with a short label. Max 8.
+- metrics: numbers about the project and its research that matter for a case study (participants, test results, scores, percentages from research, market sizes, outcomes), with a short label. Max 8. Never sample values shown inside the design's own screens (“3 of 6 done”, “12 days left”). When two items give different numbers for the same thing, put neither in metrics; add a conflict issue instead.
 - competitors: products the material compares against, with a short note on how this project differs, if the material says.
 - process: the stages the designer went through, in order, with what happened in each, if the material shows them.
-- issues: problems in the material a careful reviewer would fix before publishing: two different names or numbers for the same thing (conflict), spelling mistakes in names or headings (typo), the same text repeated (duplicate), or a claim too vague to use (unclear). Say what's wrong and a simple fix. Never invent an issue.
+- issues: problems in the material a careful reviewer would fix before publishing: two different names or numbers for the same thing (conflict), spelling mistakes in names or headings (typo), the same text repeated (duplicate), or a claim too vague to use (unclear). Say what's wrong and a simple fix. Never invent an issue. It is only a conflict when the numbers really disagree: a total that equals the sum of its parts (6 + 2 = 8), or one item giving more detail than another, is not a conflict.
 - gaps: what a strong UX case study needs that the material doesn't cover yet (for example: the problem, the designer's own role, research, how it was tested, the outcome, a reflection). For each, why it matters in one short line, and ONE friendly question to ask the designer (max 20 words). Max 6, most important first.
 - offTopic: aliases of items that are clearly about a DIFFERENT project than the others (another app, another client). Take no facts, numbers or personas from them, and add an "unclear" issue saying so. [] if all items belong together.
 - summary: two sentences on what the project is and what the material covers, in plain words.`;
@@ -119,9 +119,23 @@ Put it together.`,
     facts: completeFacts({ facts: merged, items, offTopic: raw.offTopic, issues: raw.issues }), // nothing a reader found gets lost
 
     personas: clean(raw.personas),
-    metrics: clean(raw.metrics).filter((m) => m.sources.length > 0),
+    metrics: keepRealNumbers(clean(raw.metrics), items, raw.issues ?? []),
     competitors: clean(raw.competitors),
     process: clean(raw.process),
     issues: clean(raw.issues),
   };
+}
+
+/** Safety net for numbers: drop ones that only come from inside a design's screens (sample UI content),
+ *  and ones a "doesn't match" issue is about, until the designer sorts out which is right */
+export function keepRealNumbers(metrics: Findings["metrics"], items: ItemNotes[], issues: Findings["issues"]) {
+  const screens = new Set(items.filter((i) => i.kind === "screen").map((i) => i.alias));
+  const conflicts = issues.filter((i) => i.kind === "conflict").map((i) => i.text.toLowerCase());
+  const words = (t: string) => t.toLowerCase().match(/[a-z]{5,}/g) ?? [];
+  return metrics.filter((m) => {
+    if (m.sources.length === 0) return false;
+    if (m.sources.every((s) => screens.has(s.item))) return false;
+    const n = m.value.match(/\d+(?:[.,]\d+)?/g) ?? [];
+    return !conflicts.some((c) => n.some((x) => new RegExp(`(^|[^\\d.,])${x.replace(".", "\\.")}($|[^\\d.,])`).test(c)) && words(m.label).some((w) => c.includes(w)));
+  });
 }

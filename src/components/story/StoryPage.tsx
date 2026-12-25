@@ -807,7 +807,9 @@ const CSS = `
 /* Hero */
 .vs-hero { padding: calc(clamp(40px, 7vw, 88px) * var(--space)) 0 calc(clamp(40px, 6vw, 72px) * var(--space)); }
 .vs-topline { display: flex; justify-content: space-between; padding-bottom: 18px; border-bottom: 1px solid var(--line); font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.vs-title { margin-top: clamp(28px, 5vw, 56px); font-family: var(--display); font-weight: var(--dw); font-size: calc(clamp(52px, 9vw, 120px) * var(--scale)); line-height: .95; letter-spacing: calc(var(--dt) - .01em); text-transform: var(--case); }
+.vs-hero > .vs-wrap:first-child { container-type: inline-size; }
+.vs-title { overflow-wrap: normal; word-break: normal; hyphens: none; }
+.vs-title { margin-top: clamp(28px, 5vw, 56px); font-family: var(--display); font-weight: var(--dw); font-size: min(calc(clamp(52px, 9vw, 120px) * var(--scale)), 18cqi); line-height: .95; letter-spacing: calc(var(--dt) - .01em); text-transform: var(--case); }
 .vs-tagline { margin-top: clamp(18px, 2.4vw, 28px); max-width: 760px; font-size: clamp(20px, 2.1vw, 26px); line-height: 1.45; color: var(--muted); }
 .vs-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 24px; margin-top: clamp(40px, 5.5vw, 72px); padding-top: 22px; border-top: 1px solid var(--line); }
 .vs-meta dt { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
@@ -874,8 +876,8 @@ const CSS = `
 
 /* Devices */
 .vs-dev { position: relative; box-shadow: 0 40px 80px -30px rgba(20, 16, 10, .45); }
-.vs-phone { width: min(290px, 30%); min-width: 120px; padding: 9px; border-radius: 46px; background: var(--frame); }
-.vs-phone img { border-radius: 38px; }
+.vs-phone { width: min(290px, 30%); min-width: 120px; padding: 3.2%; border-radius: 16% / 7.6%; background: var(--frame); }
+.vs-phone img { border-radius: 13.5% / 6.3%; }
 .vs-island { position: absolute; top: 19px; left: 50%; width: 28%; height: 22px; margin-left: -14%; border-radius: 99px; background: var(--frame); z-index: 1; }
 .vs-tablet { width: min(520px, 60%); padding: 14px; border-radius: 34px; background: var(--frame); }
 .vs-tablet img { border-radius: 20px; }
@@ -902,8 +904,7 @@ const CSS = `
 .vs-flow { align-items: flex-start; gap: 0; }
 .vs-step { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; gap: 14px; min-width: 0; max-width: 260px; }
 .vs-step .vs-dev { width: 100%; min-width: 0; }
-.vs-step .vs-phone { padding: 6px; border-radius: 32px; }
-.vs-step .vs-phone img { border-radius: 27px; }
+
 .vs-step .vs-island { top: 13px; height: 14px; }
 .vs-step figcaption { font-size: 13px; letter-spacing: .1em; color: var(--muted); }
 .vs-arrow { display: flex; flex: none; align-self: center; padding: 0 clamp(6px, 1.2vw, 16px) 30px; color: var(--muted); }
@@ -1006,7 +1007,7 @@ const CSS = `
 /* Hero: split, text beside the screens */
 .vs-h-split .vs-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(24px, 4vw, 64px); max-width: 1280px; margin: 0 auto; padding-left: clamp(20px, 5vw, 56px); padding-right: clamp(20px, 5vw, 56px); }
 .vs-h-split .vs-hero > .vs-wrap { max-width: none; margin: 0; padding: 0; }
-.vs-h-split .vs-title { font-size: calc(clamp(44px, 6.2vw, 92px) * var(--scale)); }
+.vs-h-split .vs-title { font-size: min(calc(clamp(44px, 6.2vw, 92px) * var(--scale)), 17cqi); }
 .vs-h-split .vs-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .vs-h-split .vs-cover { margin-top: 0; }
 .vs-h-split .vs-cover .vs-stage { min-height: 520px; }

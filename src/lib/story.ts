@@ -58,6 +58,7 @@ export type Story = {
   sections: Section[];
   theme: string; // older colour look (Paper, Ink, Sand, Sage); the style below wins when set
   style?: Style; // the full design: a template, or Vera's own
+  basedOn?: number; // when the reading it was written from was made (analysis.updatedAt)
   extras?: { alias: string; id: string }[]; // screens the designer uploaded on the page (U1…), by material id
   practice?: boolean;
   createdAt: number;
@@ -255,4 +256,33 @@ export function practicePlan(a: Analysis): StoryPlan {
     cover: screens.slice(0, 3),
     sections,
   };
+}
+
+/** A rewrite starts from Vera's new plan, but never loses what the designer wrote:
+ *  their own and edited sentences go back into the matching part, and parts that only
+ *  exist in the old version (their answers, their own sections) are kept, replacing a "missing" card. */
+export function keepDesignerWork(fresh: Story, previous: Story): Story {
+  const mine = (l: Line) => l.edited || l.sources.some((s) => s.item === "You");
+  const sections = fresh.sections.map((x) => ({ ...x, lines: [...x.lines] }));
+  const texts = new Set(sections.flatMap((x) => x.lines.map((l) => l.text.trim().toLowerCase())));
+  for (const old of previous.sections) {
+    if (old.kind === "gap") continue;
+    const own = old.lines.filter((l) => mine(l) && l.text.trim() && !texts.has(l.text.trim().toLowerCase()));
+    const match = old.custom ? undefined : sections.find((x) => x.kind === "text" && x.topic === old.topic);
+    if (match) {
+      match.lines.push(...own);
+      continue;
+    }
+    if (!old.custom && !own.length) continue; // nothing of theirs in it
+    const keep = old.custom ? old : { ...old, lines: old.lines.filter((l) => l.text.trim()) };
+    const gap = old.custom ? -1 : sections.findIndex((x) => x.kind === "gap" && x.topic === old.topic);
+    if (gap >= 0) sections[gap] = keep;
+    else {
+      const firstGap = sections.findIndex((x) => x.kind === "gap");
+      sections.splice(firstGap < 0 ? sections.length : firstGap, 0, keep);
+    }
+  }
+  const tagline = previous.tagline?.edited ? previous.tagline : fresh.tagline;
+  const title = previous.title !== fresh.title && previous.title.trim() ? previous.title : fresh.title;
+  return { ...fresh, title, tagline, meta: { ...fresh.meta, ...Object.fromEntries(Object.entries(previous.meta).filter(([, v]) => (Array.isArray(v) ? v.length : v))) }, sections };
 }
