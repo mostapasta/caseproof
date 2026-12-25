@@ -1,7 +1,6 @@
 // Everything is saved in the browser (IndexedDB). No login, no server database.
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { Answer, Material, Project } from "./types";
-import type { Draft } from "./draft";
 import type { Analysis } from "./analysis";
 import type { Story } from "./story";
 
@@ -23,7 +22,7 @@ interface CaseProofDB extends DBSchema {
   };
   drafts: {
     key: string; // one draft per project, keyed by projectId
-    value: Draft;
+    value: { projectId: string }; // from the older version; only cleared now
   };
   analyses: {
     key: string; // what Vera found in the project's work, keyed by projectId
@@ -80,7 +79,7 @@ export async function getProject(id: string): Promise<Project | undefined> {
 }
 
 export async function createProject(
-  input: Pick<Project, "name" | "role" | "timeframe" | "structure" | "method" | "phases" | "flow">,
+  input: Pick<Project, "name" | "role" | "timeframe">,
 ): Promise<Project> {
   const now = Date.now();
   const project: Project = {
@@ -88,10 +87,8 @@ export async function createProject(
     name: input.name.trim(),
     role: input.role.trim(),
     timeframe: input.timeframe.trim(),
-    structure: input.structure ?? "classic",
-    ...(input.structure === "process" ? { method: input.method, phases: input.phases } : {}),
     step: "upload",
-    flow: input.flow,
+    flow: "read",
     createdAt: now,
     updatedAt: now,
   };
@@ -199,19 +196,6 @@ export async function saveAnswer(
   const next = { ...current, ...patch };
   await database.put("answers", next);
   await touchProject(current.projectId);
-  return next;
-}
-
-/* ---------- Draft ---------- */
-
-export async function getDraft(projectId: string): Promise<Draft | undefined> {
-  return (await db()).get("drafts", projectId);
-}
-
-export async function saveDraft(draft: Draft): Promise<Draft> {
-  const next = { ...draft, updatedAt: Date.now() };
-  await (await db()).put("drafts", next);
-  await touchProject(draft.projectId);
   return next;
 }
 

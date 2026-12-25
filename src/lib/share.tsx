@@ -3,7 +3,7 @@
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import StoryPage, { type Picture } from "@/components/story/StoryPage";
-import { slug, toDataUrl, zip } from "./export";
+import { slug, toDataUrl, zip } from "./files";
 import type { Story } from "./story";
 import { topicTitle } from "./story";
 import type { Style } from "./style";

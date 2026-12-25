@@ -1,49 +1,51 @@
 "use client";
 
-import Title from "@/components/Title";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import AppHeader from "@/components/AppHeader";
+import Title from "@/components/Title";
 import { btnGhost, btnPrimary, btnSmallDark, focusRing } from "@/components/ui";
-import { deleteProject, listProjects } from "@/lib/db";
+import { deleteProject, getStory, listProjects } from "@/lib/db";
 import { timeAgo } from "@/lib/format";
-import { STEPS, type Project } from "@/lib/types";
-import { structureOf } from "@/lib/sections";
+import { recruiterCheck } from "@/lib/recruiter";
+import type { Story } from "@/lib/story";
+import { FONTS, fontsUrl, styleOf } from "@/lib/style";
+import type { Project } from "@/lib/types";
 
-export default function ProjectsHome() {
-  const [projects, setProjects] = useState<Project[] | null>(null);
+type Item = { project: Project; story?: Story };
+
+export default function Home() {
+  const [items, setItems] = useState<Item[] | null>(null);
 
   useEffect(() => {
-    listProjects().then(setProjects);
+    listProjects().then(async (projects) => setItems(await Promise.all(projects.map(async (project) => ({ project, story: await getStory(project.id) })))));
   }, []);
 
   async function remove(id: string) {
     await deleteProject(id);
-    setProjects((list) => (list ?? []).filter((p) => p.id !== id));
+    setItems((list) => (list ?? []).filter((i) => i.project.id !== id));
   }
 
   return (
     <>
       <AppHeader>
-        {projects && projects.length > 0 && (
+        {items && items.length > 0 && (
           <Link href="/new" className={btnPrimary}>
-            New story
+            New case study
           </Link>
         )}
       </AppHeader>
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-16">
-        {projects === null ? null : projects.length === 0 ? (
-          <EmptyState />
+        {items === null ? null : items.length === 0 ? (
+          <Welcome />
         ) : (
           <>
             <Title quiet="pick up where you left off">Your stories</Title>
-            <p className="mt-4 text-base text-muted">
-              Saved in this browser only. Export a case study to keep a copy.
-            </p>
-            <ul className="mt-10 space-y-3">
-              {projects.map((p) => (
-                <ProjectRow key={p.id} project={p} onDelete={() => remove(p.id)} />
+            <p className="mt-4 text-base text-muted">Saved in this browser only. Use Share on a case study to keep a copy.</p>
+            <ul className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {items.map((i) => (
+                <StoryCard key={i.project.id} item={i} onDelete={() => remove(i.project.id)} />
               ))}
             </ul>
           </>
@@ -53,89 +55,33 @@ export default function ProjectsHome() {
   );
 }
 
-function EmptyState() {
+/* ---------- First visit ---------- */
+
+function Welcome() {
   return (
     <section className="mx-auto max-w-3xl pt-4 text-center">
       <p className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3.5 py-1.5 text-[13px] text-muted shadow-soft">
         <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand" />
-        UX storytelling for designers
+        Case studies for UX designers
       </p>
       <h1 className="display mt-7 text-[56px] sm:text-[76px]">
         Your design story,
         <span className="block text-quiet">told true.</span>
       </h1>
       <p className="mx-auto mt-7 max-w-xl text-lg leading-relaxed text-muted">
-        Vera interviews you about how you really did the work: where you started, what was hard, what
-        you decided and how it ended. Then it shapes your story into a case study that sounds like you,
-        with every line backed by your own work.
+        Drop your screens, reports, links and notes. Vera reads all of it and writes a beautiful case study
+        you can edit on the page, with every line backed by your own work.
       </p>
       <Link href="/new" className={`${btnPrimary} mt-9`}>
-        Tell your first story
+        Make your first case study
         <span aria-hidden>→</span>
       </Link>
 
-      {/* What you get: an honest draft that becomes a finished case study */}
-      <figure
-        className="relative mx-auto mt-20 grid max-w-2xl gap-4 text-left sm:block sm:h-[380px]"
-        aria-label="Example: a draft with sources becomes a finished case study"
-      >
-        {/* finished case study (editorial layout) */}
-        <div className="card overflow-hidden bg-[#fbf8f3] p-5 shadow-lift sm:absolute sm:right-0 sm:top-0 sm:w-[60%] sm:rotate-[1.5deg]">
-          <div className="flex justify-between text-[10px] uppercase tracking-[0.12em] text-muted">
-            <span>Case study</span>
-            <span>Oct – Dec 2026</span>
-          </div>
-          <p className="mt-4 font-serif text-[30px] leading-none tracking-tight text-[#2a2420]">Booking app redesign</p>
-          <div className="mt-4 flex h-36 items-center justify-center gap-3 rounded-2xl bg-gradient-to-br from-[#f1e7d8] to-[#e6d6bf]">
-            {[0, 1].map((i) => (
-              <div key={i} className={`h-28 w-14 rounded-[14px] bg-[#2a2420] p-[3px] shadow-lg ${i ? "translate-y-3" : ""}`}>
-                <div className="flex h-full flex-col gap-1 rounded-[11px] bg-white p-1.5">
-                  <div className="h-6 rounded-md bg-[#f08a4b]" />
-                  <div className="h-2 rounded bg-[#fde7d6]" />
-                  <div className="h-2 rounded bg-[#fde7d6]" />
-                  <div className="mt-auto h-2.5 rounded-full bg-[#2a2420]" />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-3">
-            <p className="font-serif text-lg leading-none text-[#2a2420]">Problem</p>
-            <div className="space-y-1.5 pt-1">
-              <div className="h-1.5 rounded bg-[#d8cfc3]" />
-              <div className="h-1.5 w-4/5 rounded bg-[#d8cfc3]" />
-            </div>
-          </div>
-        </div>
-
-        {/* the draft, with sources and a flag */}
-        <div className="card p-5 shadow-lift sm:absolute sm:bottom-0 sm:left-0 sm:w-[58%] sm:-rotate-[1deg]">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Your draft · Process</p>
-          <p className="mt-3 text-[15px] leading-relaxed">
-            I tested the new booking flow with five classmates.
-            <Chip>Q3</Chip>
-            <Chip>M2</Chip>
-          </p>
-          <div className="mt-2 rounded-xl bg-accent-soft px-3 py-2 text-[15px] leading-relaxed">
-            Task success went up 40%.
-            <span className="ml-2 inline-flex h-6 items-center rounded-full bg-accent px-2 align-middle text-xs font-medium">
-              No source
-            </span>
-          </div>
-        </div>
-        <figcaption className="text-center text-sm text-muted sm:hidden">
-          Every sentence links to your own material. Claims without proof are flagged, never invented.
-        </figcaption>
-      </figure>
-      <p className="mx-auto mt-6 hidden max-w-md text-sm text-muted sm:block">
-        Every line links back to your own material. What you can’t show is flagged, never invented. Then
-        your story becomes a case study worth showing.
-      </p>
-
       <ol className="mx-auto mt-20 grid max-w-3xl gap-4 text-left sm:grid-cols-3">
         {[
-          ["01", "Gather", "The screenshots and notes behind your work.", "M12 16V4M6 10l6-6 6 6M4 20h16"],
-          ["02", "Tell", "Vera asks, you tell the story, one question at a time.", "M4 5h16v11H9l-5 4z"],
-          ["03", "Shape & share", "Check every line, make it visual, share it.", "M5 12l4 4 10-10"],
+          ["01", "Drop your work", "Screens, PDFs, links and a few notes.", "M12 16V4M6 10l6-6 6 6M4 20h16"],
+          ["02", "Vera reads it", "Facts, numbers, personas and your process, each with its source.", "M4 6h16M4 12h10M4 18h7"],
+          ["03", "Edit, design, share", "Change anything on the page, pick a design, download it.", "M5 12l4 4 10-10"],
         ].map(([n, title, text, icon]) => (
           <li key={n} className="card p-6">
             <div className="flex items-start justify-between">
@@ -155,74 +101,89 @@ function EmptyState() {
   );
 }
 
-function Chip({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="ml-1.5 inline-flex h-6 items-center rounded-full border border-line px-2 align-middle text-xs font-medium">
-      {children}
-    </span>
-  );
-}
+/* ---------- One saved case study ---------- */
 
-function ProjectRow({ project, onDelete }: { project: Project; onDelete: () => void }) {
+function StoryCard({ item, onDelete }: { item: Item; onDelete: () => void }) {
+  const { project, story } = item;
   const [confirming, setConfirming] = useState(false);
-  const next = STEPS.find((s) => s.key === project.step)?.label ?? "";
+  const design = styleOf(story ?? {});
+  const c = design.colors;
+  const check = story ? recruiterCheck(story) : null;
+  const meta = [project.role, project.timeframe].filter(Boolean).join(" · ");
 
-  if (confirming) {
-    return (
-      <li className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-accent-soft px-5 py-5">
-        <p className="text-base">
-          Delete <span className="font-semibold">{project.name}</span>? This can’t be undone.
-        </p>
-        <div className="flex gap-2">
-          <button className={btnGhost} onClick={() => setConfirming(false)} autoFocus>
-            Cancel
-          </button>
-          <button
-            className={btnSmallDark}
-            onClick={onDelete}
-          >
-            Delete project
-          </button>
-        </div>
-      </li>
-    );
-  }
-
-  const index = STEPS.findIndex((s) => s.key === project.step);
   return (
-    <li className="group relative">
+    <li className="group relative min-w-0">
       <Link
         href={`/project/${project.id}`}
-        className={`flex items-center justify-between gap-6 rounded-2xl border border-line bg-white px-5 py-5 pr-28 shadow-soft transition hover:border-foreground/30 hover:shadow-[0_12px_32px_-20px_rgba(22,24,29,0.35)] ${focusRing}`}
+        className={`flex h-full flex-col overflow-hidden rounded-3xl border border-line bg-white shadow-soft transition hover:-translate-y-0.5 hover:border-foreground/30 hover:shadow-[0_18px_40px_-24px_rgba(22,24,29,0.4)] ${focusRing}`}
       >
-        <div className="min-w-0">
-          <p className="truncate text-lg font-semibold">{project.name}</p>
-          <p className="mt-1 truncate text-[15px] text-muted">
-            {project.role} · {project.timeframe} · {structureOf(project.structure).label}
+        <style>{`@import url("${fontsUrl(design)}");`}</style>
+        {/* A small cover in the case study's own design */}
+        <div aria-hidden className="flex h-40 flex-col justify-end p-5" style={{ background: c.bg, color: c.fg }}>
+          <p
+            className="truncate leading-none"
+            style={{
+              fontFamily: FONTS[design.display].css,
+              fontWeight: design.weight,
+              fontSize: 34 * design.scale,
+              letterSpacing: `${design.tracking}em`,
+              textTransform: design.uppercase ? "uppercase" : "none",
+            }}
+          >
+            {story?.title || project.name}
           </p>
+          <p className="mt-2 line-clamp-1 text-[13px]" style={{ color: c.muted }}>
+            {story?.tagline?.text || "Vera hasn’t written this one yet"}
+          </p>
+          <span className="mt-3 block h-1 w-8 rounded-full" style={{ background: c.accent }} />
         </div>
-        <div className="hidden shrink-0 sm:block">
-          <div className="flex gap-1" aria-hidden>
-            {STEPS.map((s, i) => (
-              <span
-                key={s.key}
-                className={`h-1.5 w-8 rounded-full ${i < index ? "bg-foreground" : i === index ? "bg-accent" : "bg-line"}`}
-              />
-            ))}
+        <div className="flex-1 border-t border-line px-5 py-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="truncate text-[17px] font-semibold">{project.name}</p>
+            <span className="shrink-0 text-[13px] text-muted">{timeAgo(project.updatedAt)}</span>
           </div>
-          <p className="mt-2 text-sm">
-            <span className="font-medium">Next: {next}</span>
-            <span className="text-muted"> · {timeAgo(project.updatedAt)}</span>
-          </p>
+          {meta && <p className="mt-0.5 truncate text-sm text-muted">{meta}</p>}
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
+            {story ? (
+              <>
+                <span className="rounded-full bg-surface px-2.5 py-1">{design.name}</span>
+                {check && (
+                  <span className="rounded-full bg-surface px-2.5 py-1">
+                    Recruiter check <span className="font-semibold">{check.score}</span>
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="rounded-full bg-accent-soft px-2.5 py-1">Not written yet</span>
+            )}
+          </div>
         </div>
       </Link>
-      <button
-        className={`${btnGhost} absolute right-4 top-1/2 -translate-y-1/2 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100`}
-        onClick={() => setConfirming(true)}
-        aria-label={`Delete ${project.name}`}
-      >
-        Delete
-      </button>
+
+      {confirming ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 rounded-3xl bg-white/95 p-6 text-center backdrop-blur-sm">
+          <p className="text-base">
+            Delete <span className="font-semibold">{project.name}</span>? This can’t be undone.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" className={btnGhost} onClick={() => setConfirming(false)} autoFocus>
+              Cancel
+            </button>
+            <button type="button" className={btnSmallDark} onClick={onDelete}>
+              Delete
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={`${btnGhost} absolute right-3 top-3 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100`}
+          onClick={() => setConfirming(true)}
+          aria-label={`Delete ${project.name}`}
+        >
+          Delete
+        </button>
+      )}
     </li>
   );
 }

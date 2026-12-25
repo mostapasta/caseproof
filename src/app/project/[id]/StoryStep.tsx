@@ -175,7 +175,7 @@ export default function StoryStep({ project, onBack }: { project: Project; onBac
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "Vera couldn’t write this part.");
-      const answer = await addAnswer({ projectId: project.id, question: gap.gap.question, section: gap.topic, materialId: null, options: [], fromDraft: true });
+      const answer = await addAnswer({ projectId: project.id, question: gap.gap.question, section: gap.topic, materialId: null, options: [] });
       await saveAnswer(answer.id, { text: [picked.join(", "), own.trim()].filter(Boolean).join(". "), picked, status: "answered" });
       const lines = (data.lines as string[]).map((text) => ({
         id: Math.random().toString(36).slice(2, 10),

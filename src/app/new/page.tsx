@@ -8,7 +8,6 @@ import AppHeader from "@/components/AppHeader";
 import Title from "@/components/Title";
 import { btnGhost, btnPrimary, focusRing } from "@/components/ui";
 import { addMaterial, createProject } from "@/lib/db";
-import { METHODS } from "@/lib/sections";
 import { headingOf, TOPICS } from "@/lib/topics";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_ITEMS, MAX_LINKS, MAX_PDF_BYTES, PDF_TYPE } from "@/lib/types";
 
@@ -164,15 +163,7 @@ export default function Start() {
     e.preventDefault();
     if (!ready || saving) return;
     setSaving(true);
-    const project = await createProject({
-      name,
-      role,
-      timeframe,
-      structure: "process",
-      method: "four",
-      phases: METHODS[0].phases,
-      flow: "read",
-    });
+    const project = await createProject({ name, role, timeframe });
     for (const s of screens) {
       await addMaterial({
         projectId: project.id,

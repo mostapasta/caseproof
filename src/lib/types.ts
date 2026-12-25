@@ -1,24 +1,14 @@
-import { questionPlan, type MethodKey, type Phase, type StructureKey } from "./sections";
-// The step a project is on, in the order of the user flow.
+// Where a project is: Vera reading the work ("upload"), or the case study page ("draft").
+// Older projects may still say "interview" or "export"; they are moved to "upload" when opened.
 export type Step = "upload" | "interview" | "draft" | "export";
-
-export const STEPS: { key: Step; label: string }[] = [
-  { key: "upload", label: "Gather" },
-  { key: "interview", label: "Tell" },
-  { key: "draft", label: "Shape" },
-  { key: "export", label: "Share" },
-];
 
 export type Project = {
   id: string;
   name: string;
   role: string;
   timeframe: string;
-  structure?: StructureKey; // the story structure chosen at the start; empty = classic
-  method?: MethodKey; // the design process followed (Design process structure)
-  phases?: Phase[]; // its phases, saved with the project (custom names included)
   step: Step;
-  flow?: "read"; // started on the one-screen Start: Vera reads the work first
+  flow?: "read"; // Vera reads the work first (older projects without it are read again once)
   createdAt: number;
   updatedAt: number;
 };
@@ -45,25 +35,17 @@ export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 export const IMAGE_TYPES = ["image/png", "image/jpeg"];
 export const PDF_TYPE = "application/pdf";
 
-// One interview question and the designer's answer.
+// Something the designer told Vera to fill a missing part ("Tell Vera more").
 export type Answer = {
   id: string;
   projectId: string;
   question: string;
   section: string;
-  phase?: string; // which phase of the Design process this question is about
   materialId: string | null;
-  options: string[]; // suggested kinds of answers the designer can pick
-  picked: string[]; // the options they picked
-  text: string; // the full answer: picked options + their own words
+  options: string[]; // quick answers offered
+  picked: string[]; // the ones they picked
+  text: string; // their full answer
   status: "open" | "answered" | "skipped";
-  fromDraft?: boolean; // asked with "Answer more" on the draft screen
-  raw?: string; // the designer's own quick answer, when AI wrote it up into sentences
+  raw?: string;
   createdAt: number;
 };
-
-/** How many questions the interview plans for this project, and the most it asks. */
-export function interviewLength(project: Pick<Project, "structure" | "phases">) {
-  const length = questionPlan(project.structure, project.phases).length;
-  return { length, max: length + 2 };
-}
