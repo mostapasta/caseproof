@@ -235,7 +235,7 @@ export default function StoryPage({
                   {s.metrics.map((m, i) => (
                     <div key={i} className="vs-metric vs-item">
                       {editor && <Remove onClick={() => editor.remove({ at: "metric", section: s.id, index: i, field: "value" })} label="Remove this number" />}
-                      <Editable as="p" className={`vs-value${m.value.length > 6 ? " vs-long" : ""}`} value={m.value} onSave={t({ at: "metric", section: s.id, index: i, field: "value" })} editor={editor} />
+                      <MetricValue value={m.value} reserve={s.metrics.some((x) => splitRange(x.value))} save={t({ at: "metric", section: s.id, index: i, field: "value" })} editor={editor} />
                       <p className="vs-mlabel">
                         <Editable value={m.label} onSave={t({ at: "metric", section: s.id, index: i, field: "label" })} editor={editor} multiline />
                         {showSources && <Chips sources={m.sources} />}
@@ -740,6 +740,38 @@ function Gap({ section, editor }: { section: Section; editor?: StoryEditor }) {
 // Balanced rows on a 6-column grid: 3 → one row, 4 → 2 × 2, 5 → 3 then 2
 const span = (i: number, n: number) => (n === 1 ? 6 : n === 2 || n === 4 ? 3 : n === 5 && i >= 3 ? 3 : 2);
 
+/** A number. A change like "50% to 88%" shows as a small "from 50%" and a big "88%", so every card stays on one line */
+const RANGE = /^\s*(.*?\d.*?)\s+(?:to|→|->|–|—)\s+(.*?\d.*?)\s*$/i;
+export function splitRange(value: string) {
+  const m = value.match(RANGE);
+  return m ? { from: m[1], to: m[2] } : null;
+}
+function MetricValue({ value, save, editor, reserve }: { value: string; save?: (text: string) => void; editor?: StoryEditor; reserve?: boolean }) {
+  const range = splitRange(value);
+  if (!range)
+    return (
+      <div>
+        {reserve && (
+          <p className="vs-from" aria-hidden style={{ visibility: "hidden" }}>
+            <span className="vs-up">↗</span>
+          </p>
+        )}
+        <Editable as="p" className={`vs-value${value.length > 6 ? " vs-long" : ""}`} value={value} onSave={save} editor={editor} />
+      </div>
+    );
+  const n = (v: string) => parseFloat(v.replace(/[^\d.,-]/g, "").replace(",", "."));
+  const down = n(range.to) < n(range.from);
+  return (
+    <div>
+      <p className="vs-from">
+        <span aria-hidden className="vs-up">{down ? "↘" : "↗"}</span> from{" "}
+        <Editable value={range.from} onSave={save && ((t) => save(t.trim() ? `${t.trim()} to ${range.to}` : range.to))} editor={editor} />
+      </p>
+      <Editable as="p" className={`vs-value${range.to.length > 6 ? " vs-long" : ""}`} value={range.to} onSave={save && ((t) => save(t.trim() ? `${range.from} to ${t.trim()}` : range.from))} editor={editor} />
+    </div>
+  );
+}
+
 function vars(d: Style): React.CSSProperties {
   const c = d.colors;
   const space = d.density === "tight" ? 0.75 : d.density === "airy" ? 1.3 : 1;
@@ -797,7 +829,10 @@ const CSS = `
 .vs-metric { padding: 28px; border-radius: var(--r); background: linear-gradient(160deg, var(--s0), var(--s1)); }
 .vs-value { font-family: var(--display); font-weight: var(--dw); font-size: calc(clamp(44px, 5vw, 68px) * var(--scale)); line-height: 1; letter-spacing: var(--dt); }
 .vs-value.vs-long { font-size: clamp(36px, 3.6vw, 52px); }
-.vs-mlabel { margin-top: 14px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+.vs-from { margin-bottom: 12px; font-size: 15px; line-height: 1.4; color: var(--muted); }
+.vs-up { display: inline-flex; width: 22px; height: 22px; margin-right: 6px; align-items: center; justify-content: center; border-radius: 99px; background: var(--accent); color: var(--onaccent); font-size: 12px; vertical-align: 1px; }
+.vs-mlabel { margin-top: 14px; min-height: 3em; font-size: 15px; line-height: 1.55; color: var(--muted); }
+.vs-mlabel .vs-src { vertical-align: middle; margin-top: -2px; }
 
 /* Personas */
 .vs-personas { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: clamp(36px, 5vw, 56px); }
