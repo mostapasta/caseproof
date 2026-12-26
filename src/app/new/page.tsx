@@ -388,7 +388,7 @@ export default function Start() {
                   addLink();
                 }
               }}
-              placeholder="mostafizur.framer.website/works/text-bridge"
+              placeholder="yourportfolio.com/projects/booking-app"
               className={field}
             />
             <button
