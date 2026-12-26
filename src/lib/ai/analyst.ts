@@ -15,7 +15,7 @@ Rules:
 - facts: merge facts that say the same thing (keep all their sources). Keep the designer's own numbers and words. Write each in plain, first-person-neutral words, max 35 words.
 - role, team, timeline: one short line each from the notes, or "". tools: tool names found, or [].
 - personas: only personas the material actually describes (name, label, about, quote, goals, frustrations). "quote" only if the material has one. If none are described, [].
-- metrics: numbers about the project and its research that matter for a case study (participants, test results, scores, percentages from research, market sizes, outcomes), with a short label. Max 8. Never sample values shown inside the design's own screens (“3 of 6 done”, “12 days left”). When two items give different numbers for the same thing, put neither in metrics; add a conflict issue instead.
+- metrics: numbers about the project and its research that matter for a case study (participants, test results, scores, percentages from research, market sizes, outcomes), with a short label. unit: what was counted, 1–2 plural words from the material ("interviews", "participants", "survey respondents"), or "" for percentages, money, scores or when the value already says it. Max 8. Never sample values shown inside the design's own screens (“3 of 6 done”, “12 days left”). When two items give different numbers for the same thing, put neither in metrics; add a conflict issue instead.
 - competitors: products the material compares against, with a short note on how this project differs, if the material says.
 - process: the stages the designer went through, in order, with what happened in each, if the material shows them.
 - issues: problems in the material a careful reviewer would fix before publishing: two different names or numbers for the same thing (conflict), spelling mistakes in names or headings (typo), the same text repeated (duplicate), or a claim too vague to use (unclear). Say what's wrong and a simple fix. Never invent an issue. It is only a conflict when the numbers really disagree: a total that equals the sum of its parts (6 + 2 = 8), or one item giving more detail than another, is not a conflict.
@@ -59,7 +59,7 @@ const SCHEMA = obj({
       sources: SOURCES,
     }),
   },
-  metrics: { type: "array", items: obj({ value: { type: "string" }, label: { type: "string" }, sources: SOURCES }) },
+  metrics: { type: "array", items: obj({ value: { type: "string" }, unit: { type: "string" }, label: { type: "string" }, sources: SOURCES }) },
   competitors: { type: "array", items: obj({ name: { type: "string" }, note: { type: "string" }, sources: SOURCES }) },
   process: { type: "array", items: obj({ name: { type: "string" }, what: { type: "string" }, sources: SOURCES }) },
   issues: {

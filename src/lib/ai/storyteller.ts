@@ -23,7 +23,8 @@ Rules:
 - personas: true for the one section that should show the persona cards (usually users or research). competitors: true for the section that shows the competitor list. process: true for the section that shows the process stages (usually process).
 - screens: give each section the screens that show what it talks about, using the screen descriptions. cover: 1–3 screens that best show the final design, for the top of the page.
 - layout: how to show a section's screens: "flow" (2–4 screens as steps, good for process), "compare" (exactly 2: before and after, good for decisions), "detail" (1 screen with its key part enlarged), "single" (1 big screen), "trio" (3 screens), "grid" (4 or more), or "auto".
-- Use every fact once: don't repeat a fact in two sections, and don't skip facts.
+- Cover every fact once: don't repeat a fact in two sections, and don't skip facts. Facts often overlap ("I worked alone for 6 weeks", "working alone over 6 weeks", "the timeline was 6 weeks"): write ONE sentence for them that lists all their ids. Never write two sentences that say the same thing, and never repeat what the page already shows (the role and timeframe are shown at the top).
+- Every sentence is a complete sentence, starting with a capital letter.
 - Each screen at most once in the sections (the cover may repeat one).`;
 
 const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });

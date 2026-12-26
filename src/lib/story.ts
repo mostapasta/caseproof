@@ -98,6 +98,69 @@ function sourcesOf(factIds: string[], facts: Finding[]): Source[] {
   return out;
 }
 
+/* ---------- Saying each thing once ---------- */
+const COMMON = new Set("the and for with that this was were are has have had his her their they them our who what when where which how about into from over under than then also just only very more most some such each other its it's was not but all any can could would should will been being did does done one two out off our you your project".split(" "));
+const wordsOf = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => (w.length > 2 || /\d/.test(w)) && !COMMON.has(w));
+
+/**
+ * Does this sentence only repeat what's already said? It does when almost all of its words are in one
+ * earlier sentence, or in everything said so far. Returns the sentence it repeats (to keep its sources), or true.
+ */
+function repeated(text: string, said: Line[], extra: string | null = ""): Line | boolean {
+  const w = wordsOf(text);
+  if (!w.length) return true;
+  const share = (pool: Set<string>) => w.filter((x) => pool.has(x)).length / w.length;
+  let best: { line: Line; score: number } | null = null;
+  for (const l of said) {
+    const score = share(new Set(wordsOf(l.text)));
+    if (!best || score > best.score) best = { line: l, score };
+  }
+  if (best && best.score >= 0.75) return best.line;
+  // (extra = null: only compare with single sentences, for the writer's own sentences)
+  if (extra !== null && share(new Set(wordsOf(said.map((l) => l.text).join(" ") + " " + extra))) >= 0.85) return best?.line ?? true;
+  return false;
+}
+
+/** Add the sources of a repeated sentence to the one that already says it */
+function keepSources(into: Line | boolean, sources: Source[]) {
+  if (typeof into === "boolean") return;
+  for (const s of sources) if (!into.sources.some((o) => o.item === s.item && o.where === s.where)) into.sources.push(s);
+}
+
+/** A clean sentence: no list bullet copied from a PDF, and a capital letter at the start */
+const unbullet = (t: string) => t.replace(/^\s*[•·▪◦‣*–—-]+\s*/, "").trim();
+const sentence = (t: string) => {
+  // two list items stuck together ("… (Interview P3) • Students trust …") become two sentences
+  const x = unbullet(t).replace(/([.!?])?\s+[•▪◦‣]\s+/g, (_m, end?: string) => `${end ?? "."} `);
+  return x.charAt(0).toUpperCase() + x.slice(1);
+};
+
+/**
+ * What a bare number counted, taken from its own sentence: "We interviewed 9 students: …" → "students".
+ * Only words that are really there; percentages, money and values with words already get none.
+ */
+const STOP_UNIT = new Set("and or of who which that to in on at for with from by as than but were was had have are is did over per each about".split(" "));
+export function unitFrom(value: string, label: string): string {
+  const v = value.trim();
+  if (!/^(?:[~≈<>]?\s*\d[\d.,]*\s*(?:of\s+\d[\d.,]*)?\+?)$/i.test(v)) return ""; // %, €, 3x, "4.5/5", ranges: no unit
+  const last = v.match(/\d[\d.,]*(?=\+?\s*$)/)?.[0];
+  if (!last) return "";
+  const at = label.search(new RegExp(`(?<![\\d.,])${last.replace(/[.]/g, "\\.")}(?![\\d.,%])`));
+  if (at < 0) return "";
+  // the short phrase right after the number, up to a joining word or punctuation: "5 international students about…"
+  const phrase: string[] = [];
+  for (const w of label.slice(at + last.length).split(/\s+/).slice(1)) {
+    const word = w.match(/^[\p{L}-]+/u)?.[0];
+    if (!word || STOP_UNIT.has(word.toLowerCase())) break;
+    phrase.push(word.toLowerCase());
+    if (phrase.length === 3 || word.length !== w.length) break; // stop at a comma, colon or bracket
+  }
+  if (!phrase.length) return "";
+  // the noun is the last word ("international students" → "students"); some pairs belong together
+  const pair = phrase.slice(-2).join(" ");
+  return /^(survey|user|usability|test|interview|focus|research) \S+$/.test(pair) ? pair : phrase[phrase.length - 1];
+}
+
 /** The screens Vera saw, in upload order. */
 export const screensOf = (a: Analysis) => a.items.filter((i) => i.type === "image" && !i.error).map((i) => i.alias);
 
@@ -125,6 +188,8 @@ export function buildStory(project: { id: string; name: string; role: string; ti
   });
   const home = (t: TopicKey) => sections.find((x) => x.topic === t);
   const ensure = (t: TopicKey) => home(t) ?? (sections.push(blank(t)), sections[sections.length - 1]);
+  const allSaid = () => sections.flatMap((x) => x.lines);
+  const known = `${project.role} ${project.timeframe} timeline role team`; // shown at the top of the page already
 
   // 1. The storyteller's sections: its headlines and sentences, each tied to facts
   for (const p of plan.sections) {
@@ -134,9 +199,16 @@ export function buildStory(project: { id: string; name: string; role: string; ti
         l.facts.forEach((f) => usedFacts.add(f));
         // AI models sometimes write the fact ids into the sentence ("…city [F1].") – take them out
         const text = l.text.replace(/\s*[[(]\s*F\d+(?:\s*[,;/]\s*F\d+)*\s*[\])]/g, "").replace(/\s+([.,;!?])/g, "$1").trim();
-        return { id: id(), text, sources: sourcesOf(l.facts, a.facts) };
+        return { id: id(), text: sentence(text), sources: sourcesOf(l.facts, a.facts) };
       })
-      .filter((l) => l.text && l.sources.length > 0); // no source, no claim
+      .filter((l) => l.text && l.sources.length > 0) // no source, no claim
+      .reduce<Line[]>((kept, l) => {
+        // the same thing said twice becomes one sentence that keeps both sources
+        const same = repeated(l.text, [...allSaid(), ...kept], null);
+        if (same) keepSources(same, l.sources);
+        else kept.push(l);
+        return kept;
+      }, []);
     const metrics = p.metrics.filter((i) => a.metrics[i] && !metricsUsed.has(i)).map((i) => (metricsUsed.add(i), a.metrics[i]));
     if (!lines.length && !metrics.length) continue; // an empty part becomes a gap below, not an empty section
     sections.push({
@@ -155,9 +227,19 @@ export function buildStory(project: { id: string; name: string; role: string; ti
     if (!left.length) continue;
     const sec = ensure(topic);
     const room = Math.max(0, 4 - sec.lines.length);
-    for (const f of left.slice(0, sec.lines.length ? Math.min(room, 2) : 4)) {
-      sec.lines.push({ id: id(), text: f.text, sources: f.sources });
+    let added = 0;
+    const most = sec.lines.length ? Math.min(room, 2) : 4;
+    for (const f of left) {
       usedFacts.add(f.id);
+      // a fact the story already tells (in other words) only adds its source
+      const same = repeated(f.text, allSaid(), known);
+      if (same) {
+        keepSources(same, f.sources);
+        continue;
+      }
+      if (added >= most) continue;
+      sec.lines.push({ id: id(), text: sentence(f.text.trim()), sources: [...f.sources] });
+      added++;
     }
   }
 
@@ -174,6 +256,9 @@ export function buildStory(project: { id: string; name: string; role: string; ti
     (t ? ensure(t) : (home("testing") ?? home("research") ?? sections[0]))?.metrics.push(m);
     metricsUsed.add(i);
   });
+
+  // Number cards: no list bullet copied from a PDF in front of the label, and a word for what was counted
+  for (const sec of sections) sec.metrics = sec.metrics.map((m) => ({ ...m, label: unbullet(m.label), unit: m.unit?.trim() || unitFrom(m.value, m.label) }));
 
   // 5. Each screen shows once below the hero; screens no section claimed go with the process or decisions
   const cover = plan.cover.filter((x) => screens.has(x)).slice(0, 3);

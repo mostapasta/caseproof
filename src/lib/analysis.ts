@@ -61,7 +61,7 @@ export type Persona = {
   sources: Source[];
 };
 
-export type Metric = { value: string; label: string; sources: Source[] };
+export type Metric = { value: string; unit?: string; label: string; sources: Source[] }; // unit: what was counted ("interviews")
 
 export type Competitor = { name: string; note: string; sources: Source[] };
 

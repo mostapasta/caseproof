@@ -109,7 +109,7 @@ export async function downloadMarkdown(story: Story, pictures: Map<string, Pictu
       const words = s.lines.map((l) => (isSafeRich(l.rich) ? richToMarkdown(l.rich) : l.text));
       md.push(story.textStyles?.[listKey(s.id)]?.list ? words.map((w) => `- ${w}`).join("\n") : words.join(" "), "");
     }
-    if (s.metrics.length) md.push(...s.metrics.map((m) => `- **${m.value}** ${m.label}`), "");
+    if (s.metrics.length) md.push(...s.metrics.map((m) => `- **${m.value}${m.unit ? ` ${m.unit}` : ""}** ${m.label}`), "");
     for (const p of s.personas) {
       md.push(`**${p.name}**${p.label ? ` · ${p.label}` : ""}`, "");
       if (p.quote) md.push(`> ${p.quote}`, "");

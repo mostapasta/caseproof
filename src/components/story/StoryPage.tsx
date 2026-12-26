@@ -22,7 +22,7 @@ export type TextPath =
   | { at: "headline"; section: string }
   | { at: "label"; section: string }
   | { at: "line"; section: string; line: string }
-  | { at: "metric"; section: string; index: number; field: "value" | "label" }
+  | { at: "metric"; section: string; index: number; field: "value" | "unit" | "label" }
   | { at: "stage"; section: string; index: number; field: "name" | "what" }
   | { at: "competitor"; section: string; index: number; field: "name" | "note" }
   | { at: "persona"; section: string; index: number; field: "name" | "label" | "quote" | "about" };
@@ -270,6 +270,17 @@ export default function StoryPage({
                     <div key={i} className="vs-metric vs-item">
                       {editor && <Remove onClick={() => editor.remove({ at: "metric", section: s.id, index: i, field: "value" })} label="Remove this number" />}
                       <MetricValue value={m.value} reserve={s.metrics.some((x) => splitRange(x.value))} path={{ at: "metric", section: s.id, index: i, field: "value" }} save={t({ at: "metric", section: s.id, index: i, field: "value" })} editor={editor} />
+                      {(m.unit || editor) && (
+                        <Editable
+                          as="p"
+                          className={`vs-unit${m.unit ? "" : " vs-unit-empty"}`}
+                          value={m.unit ?? ""}
+                          placeholder="what was counted"
+                          path={{ at: "metric", section: s.id, index: i, field: "unit" }}
+                          onSave={t({ at: "metric", section: s.id, index: i, field: "unit" })}
+                          editor={editor}
+                        />
+                      )}
                       <p className="vs-mlabel">
                         <Editable value={m.label} path={{ at: "metric", section: s.id, index: i, field: "label" }} onSave={t({ at: "metric", section: s.id, index: i, field: "label" })} editor={editor} multiline />
                         {showSources && <Chips sources={m.sources} />}
@@ -354,14 +365,27 @@ function Chips({ sources, edited }: { sources: Source[]; edited?: boolean }) {
           {sources.length ? "edited" : "you"}
         </sup>
       )}
-      {sources.slice(0, 3).map((s, i) => (
-        <sup key={i} className="vs-src" title={`${s.item}${s.where ? ` · ${s.where}` : ""}`}>
-          {s.item}
-          {s.where && /page \d+/.test(s.where) ? ` · p${s.where.match(/\d+/)![0]}` : ""}
+      {chipsOf(sources).map((c) => (
+        <sup key={c.label} className="vs-src" title={c.title}>
+          {c.label}
         </sup>
       ))}
     </>
   );
+}
+
+/** One chip per file and page: two facts from the same place show one chip, not "M1 M1" */
+function chipsOf(sources: Source[]) {
+  const out: { label: string; title: string }[] = [];
+  for (const s of sources) {
+    const page = s.where && /page \d+/.test(s.where) ? ` · p${s.where.match(/\d+/)![0]}` : "";
+    const label = s.item + page;
+    const hit = out.find((c) => c.label === label);
+    if (hit) {
+      if (s.where && !hit.title.includes(s.where)) hit.title += `; ${s.where}`;
+    } else out.push({ label, title: `${s.item}${s.where ? ` · ${s.where}` : ""}` });
+  }
+  return out.slice(0, 3);
 }
 
 function PersonaCard({
@@ -874,6 +898,11 @@ const CSS = `
 .vs-metric { padding: 28px; border-radius: var(--r); background: linear-gradient(160deg, var(--s0), var(--s1)); }
 .vs-value { font-family: var(--display); font-weight: var(--dw); font-size: calc(clamp(44px, 5vw, 68px) * var(--scale)); line-height: 1; letter-spacing: var(--dt); }
 .vs-value.vs-long { font-size: clamp(36px, 3.6vw, 52px); }
+/* What was counted, right under the number: "9" then "interviews" */
+.vs-unit { margin-top: 8px; font-family: var(--display); font-weight: var(--dw); font-size: calc(clamp(18px, 1.7vw, 22px) * var(--scale)); line-height: 1.2; letter-spacing: var(--dt); }
+.vs-unit-empty { font-size: 14px; font-family: var(--body); font-weight: 400; }
+.vs-unit-empty:not(:focus) { opacity: 0; transition: opacity .15s; }
+.vs-metric:hover .vs-unit-empty:not(:focus) { opacity: .45; }
 .vs-from { margin-bottom: 12px; font-size: 15px; line-height: 1.4; color: var(--muted); }
 .vs-up { display: inline-flex; width: 22px; height: 22px; margin-right: 6px; align-items: center; justify-content: center; border-radius: 99px; background: var(--accent); color: var(--onaccent); font-size: 12px; vertical-align: 1px; }
 .vs-mlabel { margin-top: 14px; min-height: 3em; font-size: 15px; line-height: 1.55; color: var(--muted); }

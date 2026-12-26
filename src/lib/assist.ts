@@ -2,7 +2,7 @@
 // The app applies the actions itself (so nothing can break the page), all as one change that can be undone.
 // Honesty: every new or rewritten sentence must come from the designer's facts, an existing sentence, or what they typed in chat.
 import type { Finding, Source } from "./analysis";
-import { LAYOUTS, DEVICES, type Device, type Layout, type Line, type Section, type Story } from "./story";
+import { unitFrom, LAYOUTS, DEVICES, type Device, type Layout, type Line, type Section, type Story } from "./story";
 import type { TopicKey } from "./topics";
 import { COLOR_LOOKS, styleOf, tidyStyle, type DesignChange } from "./style";
 
@@ -212,7 +212,7 @@ export function applyActions(story: Story, actions: Action[], facts: Finding[], 
           skipped.push(`the number ${a.text} isn’t in your work`);
           break;
         }
-        sec.metrics = [...sec.metrics, { value: a.text.trim(), label: a.label.trim(), sources: line.sources }];
+        sec.metrics = [...sec.metrics, { value: a.text.trim(), unit: unitFrom(a.text, a.label), label: a.label.trim(), sources: line.sources }];
         break;
       }
     }
