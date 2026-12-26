@@ -9,10 +9,8 @@ import { GAP_OPTIONS } from "@/lib/topics";
 import { createContext, useContext, useEffect, useState } from "react";
 
 /** The phone frame picture (a real iPhone outline with a see-through screen). Downloads pass it in as a data URL. */
-export const PHONE_FRAME = "/frames/iphone.png";
 /** A studio photo is already a finished picture: it fills its area edge to edge, no frame or backdrop */
 export const STUDIO_PHOTO = "Studio photo";
-const PhoneFrame = createContext(PHONE_FRAME);
 
 export type Picture = { src: string; width: number; height: number; name: string; focus?: Focus };
 
@@ -135,11 +133,9 @@ export default function StoryPage({
   showSources = false,
   inApp = false,
   editor,
-  phoneFrame = PHONE_FRAME,
 }: {
   story: Story;
   design: Style;
-  phoneFrame?: string;
   pictures: Map<string, Picture>; // by item alias (M1…)
   showSources?: boolean;
   inApp?: boolean; // gaps and source chips only show inside Vera
@@ -162,7 +158,7 @@ export default function StoryPage({
   const t = (path: TextPath) => (editor ? (v: string, rich?: string) => editor.text(path, v, rich) : undefined);
 
   return (
-    <PhoneFrame.Provider value={phoneFrame}>
+    <>
     <TextStyles.Provider value={story.textStyles}>
     <div
       className={[
@@ -344,7 +340,7 @@ export default function StoryPage({
       </footer>
     </div>
     </TextStyles.Provider>
-    </PhoneFrame.Provider>
+    </>
   );
 }
 
@@ -456,7 +452,6 @@ export function deviceFor(p: Picture, chosen: Device | undefined, big: boolean):
 }
 
 function Frame({ item, device, onPick }: { item: Item; device: Exclude<Device, "auto">; onPick?: (alias: string, rect: DOMRect) => void }) {
-  const frameSrc = useContext(PhoneFrame);
   const p = item.picture;
   const pick = onPick
     ? {
@@ -475,19 +470,12 @@ function Frame({ item, device, onPick }: { item: Item; device: Exclude<Device, "
   // eslint-disable-next-line @next/next/no-img-element
   const img = <img src={p.src} alt={p.name} width={p.width} height={p.height} />;
   const cls = `vs-dev vs-${device}${onPick ? " vs-pickable" : ""}`;
-  if (device === "simple")
+  // Both phone options draw Vera's own phone: no outside mockup image is used
+  if (device === "phone" || device === "simple")
     return (
       <div className={`vs-dev vs-phone vs-simple${onPick ? " vs-pickable" : ""}`} {...pick}>
         <span className="vs-island" />
         {img}
-      </div>
-    );
-  if (device === "phone")
-    return (
-      <div className={`${cls} vs-real`} {...pick}>
-        <div className="vs-screen">{img}</div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="vs-frame-img" src={frameSrc} alt="" aria-hidden />
       </div>
     );
   if (device === "tablet")
@@ -935,12 +923,6 @@ const CSS = `
 .vs-phone img { display: block; width: calc(100% - 7cqi); margin: 3.5cqi; border-radius: 13% / 6.1%; }
 /* The notch is sized from the phone itself (cqi = 1% of the phone width), so it always sits in the status bar */
 .vs-phone { container-type: inline-size; box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), 0 0 0 1px rgba(0,0,0,.28), 0 40px 80px -30px rgba(20,16,10,.45); }
-/* The real iPhone frame: the screen sits in the frame's opening, the frame picture on top (its island included) */
-.vs-phone.vs-real { aspect-ratio: 503 / 1033; padding: 0; background: none; border-radius: 0; box-shadow: none; filter: drop-shadow(0 28px 36px rgba(20, 16, 10, .32)); }
-.vs-phone.vs-real::before, .vs-phone.vs-real::after { display: none; }
-.vs-real .vs-screen { position: absolute; left: 4.3%; top: 1.65%; width: 91.6%; height: 96.6%; border-radius: 14% / 6.5%; overflow: hidden; background: #fff; }
-.vs-phone.vs-real .vs-screen img { width: 100%; height: 100%; margin: 0; border-radius: 0; object-fit: cover; object-position: top; }
-.vs-phone.vs-real img.vs-frame-img { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border-radius: 0; pointer-events: none; }
 /* Side buttons: volume on the left, power on the right */
 .vs-phone::before, .vs-phone::after { content: ""; position: absolute; width: 3px; background: var(--frame); border-radius: 2px; }
 .vs-phone::before { left: -3px; top: 22%; height: 9%; border-radius: 2px 0 0 2px; }
