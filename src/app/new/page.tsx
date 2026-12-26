@@ -9,9 +9,10 @@ import Title from "@/components/Title";
 import { btnGhost, btnPrimary, focusRing } from "@/components/ui";
 import { addMaterial, createProject } from "@/lib/db";
 import { headingOf, TOPICS } from "@/lib/topics";
+import { figmaLinkKind, lookAtPdf, pagesAsImages } from "@/lib/figma";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_ITEMS, MAX_LINKS, MAX_PDF_BYTES, PDF_TYPE } from "@/lib/types";
 
-type Screen = { id: string; file: File; url: string; pdf: boolean };
+type Screen = { id: string; file: File; url: string; pdf: boolean; from?: string }; // from: the Figma PDF these frames came from
 
 /** A link the designer pasted, made tidy: https added, and only web addresses. */
 function tidyLink(raw: string): string | null {
@@ -83,6 +84,10 @@ export default function Start() {
   const [link, setLink] = useState("");
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
+  // A Figma link can't be opened without the owner's sign-in: Vera shows how to export a PDF instead
+  const [figmaTip, setFigmaTip] = useState<"design" | "board" | null>(null);
+  // A Figma PDF whose frames became screens (so it can be undone)
+  const [fromFigma, setFromFigma] = useState<{ id: string; pdf: File; count: number; total: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -157,11 +162,54 @@ export default function Start() {
     }
     setProblems(found);
     setScreens((list) => [...list, ...added]);
+    // the room left once these are in; a PDF's own place counts too when its frames replace it
+    const left = MAX_ITEMS - screens.length - added.length;
+    for (const s of added) if (s.pdf) void framesFromFigma(s, left + 1);
+  }
+
+  /** A PDF exported from Figma: its frames become screens, shown in mockups like any uploaded screen */
+  async function framesFromFigma(s: Screen, room: number) {
+    const look = await lookAtPdf(s.file);
+    if (!look.screens) return;
+    const name = s.file.name.replace(/\.pdf$/i, "");
+    const files = await pagesAsImages(s.file, name, Math.min(room, 12));
+    if (!files.length) return;
+    const frames: Screen[] = files.map((file) => {
+      const url = URL.createObjectURL(file);
+      urls.current.push(url);
+      return { id: crypto.randomUUID(), file, url, pdf: false, from: s.id };
+    });
+    setScreens((list) => {
+      const at = list.findIndex((x) => x.id === s.id);
+      if (at < 0) return list; // removed while Vera was looking
+      return [...list.slice(0, at), ...frames, ...list.slice(at + 1)];
+    });
+    setFromFigma({ id: s.id, pdf: s.file, count: frames.length, total: look.pages });
+  }
+
+  /** Undo: the frames go back to being one PDF */
+  function keepAsPdf() {
+    if (!fromFigma) return;
+    const { id, pdf } = fromFigma;
+    setScreens((list) => {
+      const at = list.findIndex((x) => x.from === id);
+      const rest = list.filter((x) => x.from !== id);
+      const back: Screen = { id, file: pdf as File, url: "", pdf: true };
+      return at < 0 ? [...rest, back] : [...rest.slice(0, at), back, ...rest.slice(at)];
+    });
+    setFromFigma(null);
   }
 
   function addLink() {
     const url = tidyLink(link);
     if (!url) return setLinkProblem("That doesn’t look like a web address.");
+    const figma = figmaLinkKind(url);
+    if (figma) {
+      setFigmaTip(figma);
+      setLink("");
+      setLinkProblem(null);
+      return;
+    }
     if (links.includes(url)) return setLinkProblem("You’ve added that link already.");
     if (links.length >= MAX_LINKS) return setLinkProblem(`${MAX_LINKS} links is the limit.`);
     setLinks((list) => [...list, url]);
@@ -213,7 +261,7 @@ export default function Start() {
           <div className="min-w-0 space-y-6">
           {/* 1. Your work */}
           <section className="card p-6 sm:p-8" aria-labelledby="h-work">
-          <StepTitle n={1} id="h-work" title="Your work" hint="Screens, research reports, slides as PDF. Vera reads everything and turns your screens into mockups exactly as you made them." />
+          <StepTitle n={1} id="h-work" title="Your work" hint="Screens, research reports, slides, or Figma and FigJam exported as PDF. Vera reads everything and turns your screens into mockups exactly as you made them." />
           {/* Files */}
           <div
             onDragOver={(e) => {
@@ -297,6 +345,17 @@ export default function Start() {
               }}
             />
           </div>
+          {fromFigma && (
+            <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-surface px-4 py-3 text-sm" role="status">
+              <span>
+                <span className="font-semibold">From Figma:</span> {fromFigma.count} {fromFigma.count === 1 ? "frame" : "frames"} added as screens
+                {fromFigma.count < fromFigma.total ? ` (the first ${fromFigma.count} of ${fromFigma.total})` : ""}, ready for mockups.
+              </span>
+              <button type="button" onClick={keepAsPdf} className={`font-medium underline underline-offset-2 hover:text-brand ${focusRing}`}>
+                Keep it as one PDF
+              </button>
+            </p>
+          )}
           {problems.length > 0 && (
             <ul className="mt-3 rounded-xl bg-accent-soft px-4 py-3 text-sm" role="alert">
               {problems.map((p) => (
@@ -346,6 +405,7 @@ export default function Start() {
               {linkProblem}
             </p>
           )}
+          {figmaTip && <FigmaTip kind={figmaTip} onChoose={() => fileInput.current?.click()} onClose={() => setFigmaTip(null)} />}
           {links.length > 0 && (
             <ul className="mt-3 space-y-2" aria-label="Links added">
               {links.map((url) => (
@@ -557,6 +617,39 @@ function StepTitle({ n, id, title, hint }: { n: number; id: string; title: strin
         </h2>
         {hint && <p className="mt-0.5 text-sm leading-relaxed text-muted">{hint}</p>}
       </div>
+    </div>
+  );
+}
+
+/** How to bring Figma work in without a sign-in: export a PDF (frames become screens, boards are read as research) */
+function FigmaTip({ kind, onChoose, onClose }: { kind: "design" | "board"; onChoose: () => void; onClose: () => void }) {
+  return (
+    <div className="mt-3 rounded-2xl border border-line bg-white p-5" role="status" aria-live="polite">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-[15px] font-semibold">{kind === "board" ? "Bring your FigJam board in as a PDF" : "Bring your Figma frames in as a PDF"}</p>
+        <button type="button" onClick={onClose} aria-label="Close" className={`-mr-1 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-foreground ${focusRing}`}>
+          ×
+        </button>
+      </div>
+      <p className="mt-1 text-sm text-muted">Figma links only open for people signed in to the file, so Vera can’t read them. A PDF takes 10 seconds:</p>
+      <ol className="mt-3 space-y-1.5 text-sm">
+        {kind === "board" ? (
+          <>
+            <li>1. In FigJam, open the <span className="font-medium">main menu</span> (top left) → <span className="font-medium">File</span> → <span className="font-medium">Export…</span></li>
+            <li>2. Choose <span className="font-medium">PDF</span> and export the whole board, or select sections first.</li>
+            <li>3. Drop the PDF here. Vera reads every sticky note and uses your section titles to place it in the story.</li>
+          </>
+        ) : (
+          <>
+            <li>1. In Figma, put the frames you want on one page.</li>
+            <li>2. <span className="font-medium">Main menu</span> (top left) → <span className="font-medium">File</span> → <span className="font-medium">Export frames to PDF…</span></li>
+            <li>3. Drop the PDF here. Each frame becomes a screen, ready for mockups.</li>
+          </>
+        )}
+      </ol>
+      <button type="button" onClick={onChoose} className={`mt-4 inline-flex h-10 items-center rounded-xl bg-foreground px-4 text-sm font-medium text-white hover:bg-black ${focusRing}`}>
+        Choose the PDF
+      </button>
     </div>
   );
 }

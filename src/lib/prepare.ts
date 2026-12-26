@@ -2,6 +2,7 @@
 // screens are shrunk to a sensible size, PDFs become page text plus pictures of the visual pages,
 // and links are fetched through Vera's server. Nothing leaves the browser except what's sent for reading.
 import type { ReadableItem } from "./analysis";
+import { BOARD_HINT, lookAtPdf } from "./figma";
 import type { Material } from "./types";
 
 const MAX_SIDE = 1400; // px, the long side of a screen sent for reading
@@ -120,7 +121,9 @@ export async function prepare(
     return { ...base, type: "image", images: [{ data: await shrink(material.file), label: "screen" }] };
   }
   if (material.type === "pdf" && material.file) {
-    const { text, images } = await readPdf(material.file, (n, of) => onStatus(`Reading page ${n} of ${of}`));
+    const { text: pages, images } = await readPdf(material.file, (n, of) => onStatus(`Reading page ${n} of ${of}`));
+    // A FigJam board: tell the reader that the short texts are sticky notes, sorted by the section titles
+    const text = (await lookAtPdf(material.file)).board ? `${BOARD_HINT}\n\n${pages}` : pages;
     return { ...base, type: "pdf", text: text.slice(0, MAX_TEXT), images: await fitPictures(images, text.length) };
   }
   if (material.type === "link" && material.url) {
