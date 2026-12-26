@@ -2,6 +2,8 @@
 
 **Your design story, told true.**
 
+**Try it live: [vera-pearl-six.vercel.app](https://vera-pearl-six.vercel.app)** (real AI by Google Gemini on the free tier: files you upload are sent to Google, so don't upload confidential work).
+
 Vera turns a UX designer's own work into a portfolio case study. You drop your screens, PDFs, links and a few notes. Vera reads all of it, finds the facts, numbers, personas and process inside, and writes a case study page you can edit, redesign and share. Every sentence links back to the file it came from, and anything Vera can't prove is asked about instead of invented.
 
 > No source, no claim. Vera writes from your work, never from imagination.
