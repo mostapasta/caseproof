@@ -151,15 +151,20 @@ async function callGemini(body: unknown, attempt = 0): Promise<{ candidates?: { 
     const daily = /per ?day|PerDay|daily/i.test(message);
     throw new Error(
       none
-        ? `Gemini’s free tier doesn’t include “${geminiModel()}”. Set GEMINI_MODEL=gemini-flash-lite-latest in .env.local.`
+        ? `Gemini’s free tier doesn’t include “${geminiModel()}”. Set GEMINI_MODEL=gemini-flash-lite-latest ${settingsPlace()}.`
         : daily
           ? "Gemini’s free daily limit is used up. It resets tomorrow (Pacific time)."
           : `Gemini’s free limit is reached for now. Wait a minute. (${message.slice(0, 180)})`,
     );
   }
-  if (res.status === 400 && /api key/i.test(message)) throw new Error("The Gemini API key isn’t valid. Check GEMINI_API_KEY in .env.local.");
-  if (res.status === 404) throw new Error(`Gemini doesn’t know the model “${geminiModel()}”. Set GEMINI_MODEL in .env.local.`);
+  if (res.status === 400 && /api key/i.test(message)) throw new Error(`The Gemini API key isn’t valid. Check GEMINI_API_KEY ${settingsPlace()}. (${message.slice(0, 120)})`);
+  if (res.status === 404) throw new Error(`Gemini doesn’t know the model “${geminiModel()}”. Set GEMINI_MODEL ${settingsPlace()}.`);
   throw new Error(`Gemini couldn’t answer (${res.status}): ${message.slice(0, 160)}`);
+}
+
+/** Where the settings live: the project's settings online, .env.local on a laptop */
+function settingsPlace() {
+  return process.env.VERCEL ? "in your Vercel project’s Environment Variables, then redeploy" : "in .env.local";
 }
 
 function fromDataUrl(data?: string) {
